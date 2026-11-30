@@ -10,6 +10,8 @@ docker compose ps
 # 1. Vérifier les données fournies
 docker compose exec outils python 00_verifier_donnees.py
 
+# Créer le topic Kafka avant de démarrer Spark
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic courses --partitions 6 --replication-factor 1
 # 2. Terminal 1 : archivage en continu (laisser tourner)
 docker compose exec spark spark-submit 02_flux_archivage.py
 

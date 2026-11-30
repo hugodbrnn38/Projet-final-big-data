@@ -2,10 +2,49 @@
 
 Trousse de départ du projet de session (Automne 2026). Lisez d'abord l'énoncé (`INF6303_Projet_Session_Enonce.pdf`). Ce fichier explique comment **installer**, **lancer** et **remettre** le projet.
 
+## Équipe et passage de relais
+
+| Ordre | Responsable | À faire et à transmettre |
+| --- | --- | --- |
+| 1 | **P1 — Ingestion** | Renseigner le mandat dans `src/commun.py` (TODO 0). Livrer `pipeline.ps1` et documenter l'architecture, la clé Kafka et la répartition des messages. Le chargement de référence a donné **1 570 915 messages** répartis sur six partitions. |
+| 2 | **P2 — Qualité et SQL** | Recréer l'historique sur son ordinateur, quantifier les anomalies dans `04_analyse_lots.py` (TODO 4), puis coder `nettoyer` dans `commun.py` (TODO 1). Rejouer Kafka avec les nouvelles règles et comparer les volumes brut/nettoyé. Ajouter deux requêtes Spark SQL et analyser un plan d'exécution. Partager le code, `resultats/analyse_lots.json`, `resultats/plan_requete.txt` et la procédure pour reconstruire le nettoyé. |
+| 3 | **P4 — Modèle** | Recréer ou réutiliser la zone nettoyée, puis lancer `05_entrainement_modele.py` (TODO 5). Comparer au moins deux modèles à une référence sans fuite de données. Transmettre le modèle retenu ou la procédure pour l'entraîner, ses variables et ses métriques à P3. |
+| 4 | **P3 — Flux** | Compléter `03_flux_indicateurs.py` (TODO 2 et 3), produire l'indicateur du mandat, comparer les watermarks et appliquer le modèle au flux. Transmettre à P5 les noms et champs des collections MongoDB. |
+| 5 | **P5 — Tableau de bord et démo** | Compléter `tableau/app.py` (TODO 6) et présenter au moins quatre visualisations. Lancer la démo et mesurer la reprise, la latence et le débit. Rassembler les résultats sur le watermark de P3 et approfondir l'expérience prévue par le mandat. |
+
+Chaque membre peut travailler dans son propre clone. Les données source sont dans `data/`. Les messages Kafka, les fichiers HDFS, les collections MongoDB et le modèle entraîné restent dans l'environnement Docker qui les a produits. Pour reproduire le pipeline sur une autre machine, il faut refaire le chargement, le rejeu avec les règles de P2 et l'entraînement selon le travail à exécuter.
+
+## Démarrage rapide sous Windows
+
+Démarrer Docker Desktop, puis ouvrir PowerShell à la racine du dépôt. Dans le **terminal 1** :
+
+```powershell
+.\pipeline.ps1 Initialiser
+```
+
+Cette commande démarre les services, contrôle le manifeste, crée le topic `courses` à six partitions et lance l'archivage Spark au premier plan. Laisser le terminal ouvert. Quand `zone_brute` et `zone_nettoyee` sont actives dans **Structured Streaming**, ouvrir un **terminal 2** dans le même dossier :
+
+```powershell
+.\pipeline.ps1 Charger
+```
+
+Charger l'historique une seule fois dans un environnement neuf. Le script refuse de publier si le topic contient déjà des messages. Pour reprendre un environnement existant, garder son historique et ses checkpoints. La borne `--au 2026-04-24` est exclue. Le producteur doit annoncer **1 570 915 messages**. Attendre que Spark termine l'archivage et vérifier la zone brute, comme indiqué à l'étape 3.
+
+**P2** suit ensuite les étapes 4 à 6. Pour le rejeu, garder Kafka en marche, arrêter l'archivage et supprimer seulement la zone nettoyée et son checkpoint, puis redémarrer l'archivage. Attendre la fin de la reconstruction avant les requêtes SQL et l'entraînement.
+
+**P3 et P5** lancent d'abord les indicateurs avec la commande de l'étape 7. Après démarrage de la requête Spark, lancer le producteur dans un autre terminal, par exemple :
+
+```powershell
+.\pipeline.ps1 Demo -Du 2026-04-24 -Au 2026-04-25 -Acceleration 60 -RetardPct 2
+```
+
+Sans paramètres, `Demo` rejoue du 24 au 30 avril inclus avec une accélération de 60 et 2 % de retards injectés. Pour démarrer sans modèle pendant le développement, omettre `--modele` de la commande Spark. Le tableau de bord est accessible sur <http://localhost:8501>.
+
 ## 1. Ce que contient la trousse
 
 ```
 PROJET_INF6303/
+├── pipeline.ps1                   # démarrage, chargement et démo sous Windows
 ├── compose.yaml                  # tous les services Docker du projet
 ├── docker/                       # images construites par Docker (Spark, outils, tableau)
 ├── conf/                         # configuration de Spark (connecteur Kafka, fuseau horaire, journaux)
@@ -82,16 +121,23 @@ docker compose exec outils python 00_verifier_donnees.py
 Les deux fichiers doivent être « OK ». Sinon, recopiez le dossier `data/` d'origine.
 
 ### Étape 2 – Lancer l'archivage en continu (terminal 1, laisser tourner)
+Pour le lancement manuel, créer le topic avant de lancer Spark.
+
+```powershell
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic courses --partitions 6 --replication-factor 1
+```
+
+Puis démarrer l'archivage dans le même terminal :
 ```powershell
 docker compose exec spark spark-submit 02_flux_archivage.py
 ```
-Le premier lancement télécharge le connecteur Kafka (une minute environ).
+Le premier lancement peut télécharger le connecteur Kafka. Avec le script PowerShell, cette étape est exécutée par Initialiser.
 
 ### Étape 3 – Charger l'historique (terminal 2)
 ```powershell
 docker compose exec outils python 01_producteur.py --mode historique --du 2026-04-01 --au 2026-04-24
 ```
-Environ 1,6 million de courses, en quelques minutes. **Ne relancez pas cette commande** : chaque lancement republie les mêmes courses.
+Le chargement de référence produit 1 570 915 messages. **Ne relancez pas cette commande** : chaque lancement republie les mêmes courses.
 Attendez que l'archivage ait tout absorbé (onglet *Structured Streaming* de <http://localhost:4040> : le débit retombe à 0), puis vérifiez :
 ```powershell
 docker compose exec namenode hdfs dfs -du -h /projet
