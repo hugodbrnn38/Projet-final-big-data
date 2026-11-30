@@ -1,4 +1,4 @@
-"""INF6303 - Projet de session - Étape 3 : indicateurs en continu  [À COMPLÉTER : TODO 2 et TODO 3]
+"""INF6303 - Projet de session - Étape 3 : indicateurs en continu  [À COMPLÉTER : TODO 3]
 
 Lit le topic « courses », nettoie les courses (TODO 1), calcule des indicateurs sur
 des fenêtres de 15 minutes en TEMPS DE L'ÉVÉNEMENT (heure de fin de course), et les
@@ -6,7 +6,7 @@ publie dans MongoDB (base « projet »), où le tableau de bord les lit.
 
 Requêtes en continu :
   A. indicateurs_15min : courses, revenu, distance et durée par fenêtre    [FOURNI]
-  B. indicateur_mandat : indicateur propre au mandat du groupe (jointure) [TODO 2]
+  B. indicateur_mandat : qualité de service par secteur de départ (M6)
   C. erreur_modele     : qualité du modèle MLlib appliqué au flux           [TODO 3, après l'étape 05]
   D. latence           : latence de bout en bout, par micro-lot             [FOURNI]
 Toutes les 30 secondes, le programme enregistre aussi dans la collection
@@ -80,26 +80,39 @@ lancer(indicateurs, "indicateurs", "indicateurs_15min", ["debut"])
 
 
 # ---------------------------------------------------------------------------
-# B. TODO 2 - Indicateur en continu propre au mandat du groupe (voir l'énoncé)
+# B. M6 - Qualité de service par secteur de départ
 # ---------------------------------------------------------------------------
-# Colonnes qui identifient une ligne de l'indicateur (début de fenêtre + clés métier),
-# par exemple ["debut", "zone_id"]. Elles forment l'identifiant _id dans MongoDB.
-CLE_INDICATEUR = ["debut"]   # TODO 2
-
-
 def indicateur_du_mandat(courses, zones):
-    """À COMPLÉTER. Indicateur fenêtré en temps de l'événement décrit par votre mandat,
-    enrichi par la table des zones (jointure flux-statique). La colonne « debut »
-    (début de fenêtre) est obligatoire. Retournez None tant que ce n'est pas fait.
-    """
-    return None   # TODO 2
+    """Mesure la durée, la vitesse et la part des courses lentes par secteur."""
+    secteurs = zones.select(F.col("zone_id").alias("zone_depart"), "secteur")
+    duree_secondes = F.unix_timestamp("fin") - F.unix_timestamp("debut")
+    distance = F.col("distance_km")
+    duree_valide = duree_secondes > 0
+    vitesse_valide = duree_valide & (distance >= 0) & (distance < float("inf"))
+
+    return (courses
+            .join(F.broadcast(secteurs), on="zone_depart", how="left")
+            .withColumn("secteur", F.coalesce(F.col("secteur"), F.lit("Inconnu")))
+            .withColumn("duree_min", F.when(duree_valide, duree_secondes / 60.0))
+            .withColumn("vitesse_kmh", F.when(vitesse_valide, distance * 3600.0 / duree_secondes))
+            .withWatermark("fin", args.watermark)
+            .groupBy(F.window("fin", FENETRE).alias("fenetre"), "secteur")
+            .agg(F.count("*").alias("nb_courses"),
+                 F.count("vitesse_kmh").alias("nb_vitesses_valides"),
+                 F.count(F.when(F.col("vitesse_kmh") < 15, 1)).alias("nb_courses_lentes"),
+                 F.round(F.avg("duree_min"), 2).alias("duree_moy_min"),
+                 F.round(F.avg("vitesse_kmh"), 2).alias("vitesse_moy_kmh"))
+            .withColumn("pct_courses_lentes", F.when(
+                F.col("nb_vitesses_valides") > 0,
+                F.round(100.0 * F.col("nb_courses_lentes") / F.col("nb_vitesses_valides"), 2)))
+            .select(F.col("fenetre.start").alias("debut"),
+                    F.col("fenetre.end").alias("fin_fenetre"),
+                    "secteur", "nb_courses", "nb_vitesses_valides", "nb_courses_lentes",
+                    "duree_moy_min", "vitesse_moy_kmh", "pct_courses_lentes"))
 
 
 indicateur = indicateur_du_mandat(courses, lire_zones(spark))
-if indicateur is not None:
-    lancer(indicateur, "indicateur_mandat", "indicateur_mandat", CLE_INDICATEUR)
-else:
-    print("TODO 2 non fait : la requête « indicateur_mandat » n'est pas lancée.")
+lancer(indicateur, "indicateur_mandat", "indicateur_mandat", ["debut", "secteur"])
 
 
 # ---------------------------------------------------------------------------

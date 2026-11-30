@@ -3,7 +3,7 @@
 Ce module est importé par les programmes 02 à 06. Une règle écrite ici
 (par exemple le nettoyage) s'applique donc partout de la même façon.
 
-  À COMPLÉTER : TODO 0 (numéro de mandat) et TODO 1 (fonction nettoyer).
+  À COMPLÉTER : TODO 1 (fonction nettoyer).
   Le reste est FOURNI.
 """
 from pyspark.sql import functions as F
@@ -13,7 +13,7 @@ from pyspark.sql.types import (BooleanType, DoubleType, IntegerType, LongType,
 # ---------------------------------------------------------------------------
 # TODO 0 - Mandat de votre groupe (attribué par le professeur) : "M1" à "M8"
 # ---------------------------------------------------------------------------
-MANDAT = "M0"
+MANDAT = "M6"
 
 # Cible du modèle de chaque mandat (voir l'énoncé)
 MANDATS = {"M1": "duree", "M2": "total", "M3": "vitesse", "M4": "tarif_km",
