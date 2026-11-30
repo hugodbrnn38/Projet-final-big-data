@@ -12,7 +12,16 @@ Trousse de départ du projet de session (Automne 2026). Lisez d'abord l'énoncé
 | 4 | **P3 — Intégration du flux** | Intégrer l’indicateur de P1 avec les règles de nettoyage de P2 et appliquer au flux le modèle livré par P4 (TODO 3). Configurer les checkpoints et comparer deux watermarks sur un rejeu avec événements en retard. Transmettre à P5 les collections MongoDB, leurs champs et les résultats des essais. |
 | 5 | **P5 — Tableau de bord et démo** | Compléter `tableau/app.py` (TODO 6) et présenter au moins quatre visualisations. Lancer la démo et mesurer la reprise, la latence et le débit. Rassembler les résultats sur le watermark de P3 et approfondir l'expérience prévue par le mandat. |
 
-Chaque membre peut travailler dans son propre clone. Les données source sont dans `data/`. Les messages Kafka, les fichiers HDFS, les collections MongoDB et le modèle entraîné restent dans l'environnement Docker qui les a produits. Pour reproduire le pipeline sur une autre machine, il faut refaire le chargement, le rejeu avec les règles de P2 et l'entraînement selon le travail à exécuter.
+## Travail sur plusieurs machines
+
+Chaque membre peut cloner le dépôt chez lui. Le dossier `data/` fournit les fichiers de départ. Les messages Kafka, les fichiers HDFS, les collections MongoDB et le modèle entraîné sont produits dans l'environnement Docker utilisé pour les exécuter.
+
+- **P2** lance `Initialiser` et `Charger` sur sa machine pour créer l'historique brut, puis suit les étapes 4 et 5 pour analyser les anomalies et reconstruire la zone nettoyée.
+- **P4** entraîne le modèle sur une machine où la zone nettoyée est disponible. Sur un clone indépendant, il recrée l'historique et applique les règles de P2 avant l'étape 6.
+- **P3** peut lancer les indicateurs sans modèle pour tester M6. Pour tester le flux complet avec `--modele`, le modèle de P4 doit être disponible dans le HDFS utilisé par Spark.
+- **P5** peut développer Streamlit chez lui. Pour afficher les résultats du flux complet, il lance le tableau de bord sur l'environnement dont MongoDB reçoit les agrégats.
+
+**Pour la présentation, choisir un seul PC de démo.** Y récupérer la version commune du dépôt, préparer l'historique nettoyé et le modèle, puis lancer le flux et le producteur de démo dans l'ordre indiqué à l'étape 7.
 
 ## Démarrage rapide sous Windows
 
