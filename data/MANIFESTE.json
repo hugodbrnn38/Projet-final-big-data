@@ -1,0 +1,39 @@
+{
+  "description": "Courses simulées d'une plateforme de VTC fictive, région de Gatineau–Ottawa, avril 2026. Données générées par le professeur ; structure inspirée des données ouvertes de la TLC de New York.",
+  "fichiers": {
+    "courses_2026-04.csv.gz": {
+      "lignes": 2060876,
+      "octets": 45257821,
+      "sha256": "262e0e9a8890c657fa77aadffd63cd60bf3e81b08437acaad50139e08192a7e9",
+      "colonnes": [
+        "course_id",
+        "vendeur",
+        "debut",
+        "fin",
+        "passagers",
+        "distance_km",
+        "zone_depart",
+        "zone_arrivee",
+        "type_paiement",
+        "tarif",
+        "pourboire",
+        "frais",
+        "total"
+      ],
+      "premiere_prise_en_charge": "2025-03-02 20:07:41",
+      "derniere_prise_en_charge": "2027-05-30 08:57:07"
+    },
+    "zones.csv": {
+      "lignes": 49,
+      "octets": 2097,
+      "sha256": "6a18342678a6a91e4fb3c97c97f8ff5271c90c60fd443201bdb9e815299ca940",
+      "colonnes": [
+        "zone_id",
+        "secteur",
+        "zone",
+        "latitude",
+        "longitude"
+      ]
+    }
+  }
+}

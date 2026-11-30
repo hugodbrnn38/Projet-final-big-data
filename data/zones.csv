@@ -1,0 +1,50 @@
+zone_id,secteur,zone,latitude,longitude
+1,Hull,Vieux-Hull,45.43,-75.7033
+2,Hull,Île de Hull,45.4386,-75.7078
+3,Hull,Mont-Bleu,45.4402,-75.72
+4,Hull,Manoir des Trembles,45.4356,-75.7279
+5,Hull,Jardins Lavigne,45.43,-75.7459
+6,Hull,Parc de la Montagne,45.4197,-75.7346
+7,Hull,Wright,45.4222,-75.72
+8,Hull,Promenades du Portage,45.4177,-75.7025
+9,Gatineau,Le Plateau,45.48,-75.6339
+10,Gatineau,Limbour,45.4908,-75.6317
+11,Gatineau,Templeton,45.5075,-75.6431
+12,Gatineau,Touraine,45.4892,-75.6575
+13,Gatineau,Pointe-Gatineau,45.4865,-75.6755
+14,Gatineau,Riviera,45.4749,-75.6699
+15,Gatineau,Galeries de Hull,45.4612,-75.6654
+16,Gatineau,Cégep Gabrielle-Roy,45.4698,-75.6474
+17,Gatineau,Baie-Sainte-Marie,45.4673,-75.6285
+18,Aylmer,Vieil-Aylmer,45.4,-75.8154
+19,Aylmer,Deschênes,45.4102,-75.8353
+20,Aylmer,Lucerne,45.413,-75.8655
+21,Aylmer,Champlain,45.3869,-75.8656
+22,Aylmer,Plateau du Parc,45.379,-75.8303
+23,Buckingham-Masson,Buckingham,45.57,-75.4307
+24,Buckingham-Masson,Masson-Angers,45.5819,-75.4598
+25,Buckingham-Masson,L'Ange-Gardien,45.55,-75.4665
+26,Ottawa-Centre,Centre-ville,45.42,-75.6814
+27,Ottawa-Centre,Marché By,45.423,-75.6907
+28,Ottawa-Centre,Colline du Parlement,45.4333,-75.695
+29,Ottawa-Centre,Glebe,45.4248,-75.7019
+30,Ottawa-Centre,Centretown,45.42,-75.7157
+31,Ottawa-Centre,Université d'Ottawa,45.4119,-75.7066
+32,Ottawa-Centre,Gare d'Ottawa,45.408,-75.695
+33,Ottawa-Centre,Lansdowne,45.4094,-75.6799
+34,Ottawa-Est,Vanier,45.44,-75.5618
+35,Ottawa-Est,Overbrook,45.4562,-75.5767
+36,Ottawa-Est,Gloucester,45.4704,-75.6149
+37,Ottawa-Est,Orléans,45.44,-75.6306
+38,Ottawa-Est,Blackburn Hamlet,45.4229,-75.604
+39,Ottawa-Est,Montfort,45.4028,-75.5595
+40,Ottawa-Ouest,Westboro,45.36,-75.7642
+41,Ottawa-Ouest,Nepean,45.3986,-75.7562
+42,Ottawa-Ouest,Bayshore,45.3745,-75.8047
+43,Ottawa-Ouest,Kanata,45.3811,-75.8622
+44,Ottawa-Ouest,Aréna de Kanata,45.3369,-75.8683
+45,Ottawa-Ouest,Barrhaven,45.3178,-75.8137
+46,Ottawa-Ouest,Carlingwood,45.3323,-75.7685
+47,Aéroport,Aéroport international d'Ottawa,45.322,-75.668
+48,Inconnu,Zone inconnue,,
+49,Hors région,Hors de la région,,
