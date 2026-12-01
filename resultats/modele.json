@@ -1,0 +1,218 @@
+{
+  "mandat": "M6",
+  "equipe": 6,
+  "cible": "lente",
+  "type": "classification",
+  "metrique_principale": "f1_lente",
+  "periode_entrainement": "2026-04-01 au 2026-04-16",
+  "periode_test": "2026-04-17 au 2026-04-23",
+  "variables": [
+    "distance_km",
+    "heure",
+    "jour_semaine",
+    "passagers_c",
+    "zone_depart",
+    "zone_arrivee"
+  ],
+  "variables_exclues": [
+    "duree_min",
+    "tarif",
+    "pourboire",
+    "frais",
+    "total",
+    "type_paiement",
+    "vendeur",
+    "vitesse"
+  ],
+  "donnees": {
+    "nb_entrainement": 1066315,
+    "nb_test": 483291,
+    "part_lentes_entrainement": 0.2638,
+    "part_lentes_test": 0.2641,
+    "fin_min_entrainement": "2026-04-01 00:02:08",
+    "fin_max_entrainement": "2026-04-16 23:59:59",
+    "fin_min_test": "2026-04-17 00:00:01",
+    "fin_max_test": "2026-04-23 23:59:55",
+    "course_id_en_commun": 0
+  },
+  "modeles": [
+    {
+      "modele": "reference_classe_majoritaire",
+      "f1": 0.624,
+      "exactitude": 0.7359,
+      "precision_lente": 0.0,
+      "rappel_lente": 0.0,
+      "f1_lente": 0.0,
+      "matrice_confusion": [
+        {
+          "cible": 0.0,
+          "prediction": 0.0,
+          "nb": 355660
+        },
+        {
+          "cible": 1.0,
+          "prediction": 0.0,
+          "nb": 127631
+        }
+      ]
+    },
+    {
+      "modele": "regression_logistique",
+      "auc": 0.789,
+      "f1": 0.7126,
+      "exactitude": 0.6955,
+      "precision_lente": 0.4532,
+      "rappel_lente": 0.7406,
+      "f1_lente": 0.5623,
+      "matrice_confusion": [
+        {
+          "cible": 0.0,
+          "prediction": 1.0,
+          "nb": 114056
+        },
+        {
+          "cible": 0.0,
+          "prediction": 0.0,
+          "nb": 241604
+        },
+        {
+          "cible": 1.0,
+          "prediction": 1.0,
+          "nb": 94520
+        },
+        {
+          "cible": 1.0,
+          "prediction": 0.0,
+          "nb": 33111
+        }
+      ]
+    },
+    {
+      "modele": "arbre_decision",
+      "auc": 0.6752,
+      "f1": 0.8374,
+      "exactitude": 0.8393,
+      "precision_lente": 0.7107,
+      "rappel_lente": 0.6605,
+      "f1_lente": 0.6847,
+      "matrice_confusion": [
+        {
+          "cible": 0.0,
+          "prediction": 1.0,
+          "nb": 34319
+        },
+        {
+          "cible": 0.0,
+          "prediction": 0.0,
+          "nb": 321341
+        },
+        {
+          "cible": 1.0,
+          "prediction": 1.0,
+          "nb": 84302
+        },
+        {
+          "cible": 1.0,
+          "prediction": 0.0,
+          "nb": 43329
+        }
+      ]
+    },
+    {
+      "modele": "foret_aleatoire",
+      "auc": 0.828,
+      "f1": 0.7867,
+      "exactitude": 0.7826,
+      "precision_lente": 0.5779,
+      "rappel_lente": 0.6556,
+      "f1_lente": 0.6143,
+      "matrice_confusion": [
+        {
+          "cible": 0.0,
+          "prediction": 1.0,
+          "nb": 61118
+        },
+        {
+          "cible": 0.0,
+          "prediction": 0.0,
+          "nb": 294542
+        },
+        {
+          "cible": 1.0,
+          "prediction": 1.0,
+          "nb": 83676
+        },
+        {
+          "cible": 1.0,
+          "prediction": 0.0,
+          "nb": 43955
+        }
+      ]
+    }
+  ],
+  "hyperparametres": {
+    "regression_logistique": {
+      "regParam": 0.01,
+      "maxIter": 100,
+      "seuil": 0.33,
+      "f1_lente_apprentissage": 0.5628
+    },
+    "arbre_decision": {
+      "maxDepth": 8,
+      "minInstancesPerNode": 80,
+      "seed": 6,
+      "seuil": 0.35,
+      "f1_lente_apprentissage": 0.6863
+    },
+    "foret_aleatoire": {
+      "numTrees": 40,
+      "maxDepth": 8,
+      "minInstancesPerNode": 40,
+      "featureSubsetStrategy": "sqrt",
+      "subsamplingRate": 0.8,
+      "seed": 6,
+      "seuil": 0.24,
+      "f1_lente_apprentissage": 0.6153
+    }
+  },
+  "reference": {
+    "regle": "classe_majoritaire",
+    "classe": 0.0
+  },
+  "modele_enregistre": "arbre_decision",
+  "classement_metrique_principale": [
+    "arbre_decision",
+    "foret_aleatoire",
+    "regression_logistique"
+  ],
+  "justification_choix": "Le modèle retenu est celui dont le F1 de la classe lente est le plus élevé sur la période de test. Le seuil de chaque modèle a été fixé sur l'entraînement seulement. L'exactitude, la précision, le rappel et l'AUC sont rapportés ; l'AUC ne départage pas, parce qu'elle ne dit pas si le seuil détecte les courses lentes.",
+  "controles": {
+    "decoupage_chronologique": true,
+    "aucun_identifiant_partage": true,
+    "variables_prise_en_charge_seulement": true,
+    "rechargement_identique": true,
+    "prediction_flux_structured_streaming": true,
+    "agregat_qualite_en_flux": true,
+    "nb_predictions_flux": 200,
+    "nb_courses_agregat_flux": 200
+  },
+  "integration_p3": {
+    "chargement": "from commun import charger_modele\nmodele = charger_modele()",
+    "prediction_lot_ou_flux": "from commun import appliquer_modele\npredictions = appliquer_modele(courses_nettoyees, modele)",
+    "requete_erreur_modele": "from commun import agregat_qualite_classification\nreturn agregat_qualite_classification(courses, modele, args.watermark)",
+    "chemin_hdfs": "hdfs://namenode:9000/projet/modeles/M6",
+    "colonnes_prediction": [
+      "fin",
+      "cible",
+      "prediction"
+    ],
+    "colonnes_agregat": [
+      "debut",
+      "nb_courses",
+      "cible_reelle_moy",
+      "prediction_moy",
+      "exactitude"
+    ],
+    "prediction_positive": "1.0 = course lente (vitesse réelle < 15 km/h)"
+  }
+}

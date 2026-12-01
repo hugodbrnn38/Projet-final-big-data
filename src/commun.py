@@ -210,6 +210,68 @@ def cible_du_mandat():
     return nom, ("classification" if nom in ("longue", "lente") else "regression")
 
 
+# ---------------------------------------------------------------------------
+# Application du modèle (P4, TODO 5) : le MÊME contrat à l'entraînement et dans le flux
+# ---------------------------------------------------------------------------
+# Le PipelineModel enregistré par 05_entrainement_modele.py attend les colonnes
+# produites par caracteristiques() : distance_km, heure, jour_semaine, passagers_c,
+# zone_depart et zone_arrivee. Il ne faut pas appeler transform() sur le schéma brut.
+
+
+def charger_modele(chemin=None):
+    """Charge le PipelineModel du mandat (HDFS), entraîné par 05_entrainement_modele.py."""
+    from pyspark.ml import PipelineModel
+    return PipelineModel.load(chemin or MODELE)
+
+
+def appliquer_modele(courses, modele):
+    """Applique le modèle à des courses nettoyées, en lots ou en Structured Streaming.
+
+    Entrée : courses au schéma SCHEMA (après nettoyer), lot ou flux.
+    Les variables sont recalculées par caracteristiques(), donc identiques à l'entraînement
+    et limitées à ce qui est connu à la prise en charge. La colonne « cible » est la valeur
+    réelle, connue seulement en fin de course : elle sert à évaluer, elle n'est pas une
+    variable du modèle.
+
+    Sortie : colonnes d'origine, plus « prediction » (1.0 = course lente pour M6),
+    « probability » et « rawPrediction ». Les courses sans distance exploitable sont
+    écartées par l'assembleur, comme pendant l'entraînement : une distance nulle ou
+    neutralisée ne doit pas être prédite comme lente.
+    """
+    return modele.transform(caracteristiques(courses))
+
+
+def predire_cible(courses, modele):
+    """Retourne le temps de l'événement, la cible réelle et la prédiction.
+
+    Colonnes : fin, cible, prediction. Ce sous-ensemble suffit à P3 pour agréger
+    la qualité du modèle sans transporter le vecteur de caractéristiques.
+    """
+    return appliquer_modele(courses, modele).select("fin", "cible", "prediction")
+
+
+def agregat_qualite_classification(courses, modele, watermark, fenetre="15 minutes"):
+    """Qualité du classifieur par fenêtre, pour la requête « erreur_modele » de P3.
+
+    « courses » ne doit pas déjà porter de watermark : il est posé ici sur « fin »,
+    le temps de l'événement, avec la durée choisie par P3 (comparaison de watermarks).
+    Colonnes produites, celles attendues par le tableau de bord :
+    debut, nb_courses, cible_reelle_moy, prediction_moy, exactitude.
+    nb_courses ne compte que les courses pour lesquelles une prédiction a été émise.
+    """
+    predictions = predire_cible(courses, modele)
+    return (predictions
+            .withWatermark("fin", watermark)
+            .groupBy(F.window("fin", fenetre).alias("f"))
+            .agg(F.count("*").alias("nb_courses"),
+                 F.round(F.avg("cible"), 4).alias("cible_reelle_moy"),
+                 F.round(F.avg("prediction"), 4).alias("prediction_moy"),
+                 F.round(F.avg((F.col("cible") == F.col("prediction")).cast("double")), 4)
+                  .alias("exactitude"))
+            .select(F.col("f.start").alias("debut"),
+                    "nb_courses", "cible_reelle_moy", "prediction_moy", "exactitude"))
+
+
 def lire_brute(spark):
     """Zone brute de HDFS (lecture en lots) : messages tels que reçus."""
     return spark.read.schema(SCHEMA_BRUTE).json(ZONE_BRUTE)

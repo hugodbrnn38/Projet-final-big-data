@@ -16,7 +16,7 @@
 | **4. Qualité des données** | **P2** | **1,25** | **rédigée** |
 | 5. Traitement en continu | P1 / P3 | 2 | à rédiger |
 | **6. Analyses en lots** | **P2** | **1,75** | **rédigée** |
-| 7. Modèle de prédiction | P4 | 1,5 | à rédiger |
+| 7. Modèle de prédiction | P4 | 1,5 | rédigée |
 | 8. Évaluation du pipeline | P3 / P5 | 2 | à rédiger |
 | 9. Tableau de bord | P5 | 1,5 | à rédiger |
 | 10. Discussion et conclusion | tous | 1 | à rédiger |
@@ -131,6 +131,51 @@ Quatre optimisations de Spark ressortent :
 - **Agrégation en deux phases.** Grâce aux moyennes partielles, 1,57 million de lignes se réduisent à 64 avant d'être échangées.
 
 Le point faible est la déduplication : elle déplace 143 MiB alors que l'historique ne contient aucun doublon, et chaque requête la refait. Mettre en cache la table dédupliquée, ou l'écrire une fois pour toutes en Parquet (format en colonnes, à lecture vectorisée), réduirait fortement ce coût.
+
+---
+
+## 7. Modèle de prédiction
+
+La cible du mandat M6 est binaire : une course est lente (`cible = 1`) lorsque sa vitesse est strictement inférieure à 15 km/h. Le modèle n'utilise que ce qui est connu à la prise en charge, soit les variables de `caracteristiques()` : distance du trajet, heure et jour de la prise en charge, nombre de passagers (1 si la valeur a été neutralisée) et zones de départ et d'arrivée. La durée, le tarif, le pourboire, les frais, le total, le type de paiement et la vitesse ne sont pas des variables : la vitesse sert seulement à construire l'étiquette, une fois la course terminée.
+
+### 7.1 Protocole, sans fuite
+
+Les courses viennent de la zone nettoyée, dédupliquées sur `course_id`, avec une distance exploitable et une durée d'au plus 180 minutes, comme le prévoit le programme fourni. Le découpage suit l'heure de fin, le temps de l'événement :
+
+| Jeu | Période observée | Courses | Part de courses lentes |
+| --- | --- | ---: | ---: |
+| Entraînement | 1er avril 00:02 au 16 avril 23:59 | 1 066 315 | 26,38 % |
+| Test | 17 avril 00:00 au 23 avril 23:59 | 483 291 | 26,41 % |
+
+La dernière course d'entraînement se termine le 16 avril à 23:59:59 et la première du test le 17 avril à 00:00:01. Aucun `course_id` n'est présent dans les deux jeux. Le seuil de décision de chaque modèle est choisi sur l'entraînement, en maximisant le F1 de la classe lente ; le test n'est lu qu'ensuite, une seule fois.
+
+### 7.2 Comparaison
+
+La référence prédite toujours la classe majoritaire, ici « non lente ». Elle obtient 73,59 % d'exactitude et un F1 nul sur la classe lente : elle n'annonce jamais le cas qui intéresse le mandat. Les trois modèles MLlib sont une régression logistique (fournie), un arbre de décision et une forêt de 40 arbres. Les hyperparamètres des arbres (profondeur 8, graine 6) ont été fixés avant de lire le test.
+
+*Tableau 7.1 – Métriques sur le test du 17 au 23 avril*
+
+| Modèle | Exactitude | Précision lente | Rappel lente | F1 lente | AUC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Classe majoritaire | 0,7359 | 0,0000 | 0,0000 | 0,0000 | — |
+| Régression logistique (seuil 0,33) | 0,6955 | 0,4532 | 0,7406 | 0,5623 | 0,7890 |
+| **Arbre de décision (seuil 0,35)** | **0,8393** | **0,7107** | 0,6605 | **0,6847** | 0,6752 |
+| Forêt aléatoire (seuil 0,24) | 0,7826 | 0,5779 | 0,6556 | 0,6143 | **0,8280** |
+
+L'arbre est retenu. C'est lui qui a le meilleur F1 sur la classe lente, la meilleure exactitude et la meilleure précision. Sur 483 291 courses de test, il reconnaît 84 302 des 127 631 courses lentes et n'en annonce 34 319 à tort. La régression logistique en rappelle davantage (0,7406), mais plus d'une annonce sur deux est fausse. La forêt a le meilleur AUC : elle classe mieux les courses, sans pour autant mieux décider au seuil qui maximise le F1.
+
+**Limites.** Le seuil est réglé sur l'entraînement et le modèle est choisi sur le test : l'estimation est celle du protocole du projet, pas celle d'un troisième jeu de données. La distance archivée est traitée comme la distance connue à la commande. Les courses dont la distance a été mise à `null` par le nettoyage n'ont pas d'étiquette et sont écartées, à l'entraînement comme dans le flux.
+
+### 7.3 Ce que P3 doit brancher
+
+Le pipeline (encodage des zones, assemblage du vecteur, arbre) est dans HDFS : `hdfs://namenode:9000/projet/modeles/M6`. Il a été rechargé et appliqué à un micro-lot en Structured Streaming : 200 prédictions, puis 5 fenêtres qui retrouvent ces 200 courses. Dans `erreur_du_modele` (`03_flux_indicateurs.py`), le branchement est :
+
+```python
+from commun import agregat_qualite_classification
+return agregat_qualite_classification(courses, modele, args.watermark)
+```
+
+`courses` doit être le flux déjà nettoyé, sans watermark. La fonction pose le watermark sur `fin`, applique les mêmes variables qu'à l'entraînement et écrit `debut`, `nb_courses`, `cible_reelle_moy`, `prediction_moy` et `exactitude`. Une prédiction de 1,0 annonce une course lente. Les courses sans distance exploitable ne sont pas prédites.
 
 ---
 

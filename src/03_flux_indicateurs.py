@@ -119,12 +119,18 @@ lancer(indicateur, "indicateur_mandat", "indicateur_mandat", ["debut", "secteur"
 # C. TODO 3 - Appliquer le modèle MLlib au flux
 # ---------------------------------------------------------------------------
 def erreur_du_modele(courses, modele):
-    """À COMPLÉTER. Le modèle entraîné à l'étape 05 prédit la cible du mandat pour
-    chaque course du flux. Par fenêtre de 15 minutes, retournez au minimum :
-    debut, nb_courses, cible_reelle_moy, prediction_moy, et
-      - erreur_abs_moy  (mandats de régression) ;
-      - exactitude      (mandats de classification).
-    Retournez None tant que ce n'est pas fait.
+    """À COMPLÉTER par P3 (TODO 3).
+
+    P4 fournit déjà le modèle et la procédure. Branchement prévu, sans changer
+    le watermark ni les checkpoints de cette requête :
+
+        from commun import agregat_qualite_classification
+        return agregat_qualite_classification(courses, modele, args.watermark)
+
+    agregat_qualite_classification applique le PipelineModel (mêmes variables
+    qu'à l'entraînement) et retourne debut, nb_courses, cible_reelle_moy,
+    prediction_moy et exactitude. « courses » ne doit pas déjà avoir de watermark.
+    Retournez None tant que P3 n'a pas branché cet appel.
     """
     return None   # TODO 3
 
