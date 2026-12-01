@@ -30,18 +30,23 @@
 
 La qualité a été évaluée sur la zone brute de HDFS, qui conserve les 1 570 915 messages de l'historique tels que reçus (programme `04_analyse_lots.py`, TODO 4). Les conditions d'anomalie sont définies une seule fois, dans la fonction `anomalies()` de `commun.py` : le programme 04 s'en sert pour les compter et la fonction `nettoyer()` (TODO 1) pour les traiter, ce qui garantit que le diagnostic et le traitement ne divergent pas.
 
-L'exploration n'a révélé aucun message illisible, aucun horodatage manquant, aucun doublon et aucun code hors de son domaine (zones, vendeur, type de paiement). Les 31 285 tarifs nuls correspondent exactement aux courses « sans frais » et sont légitimes. Les anomalies réelles sont regroupées dans le tableau 4.1.
+Aucun doublon et aucun code hors de son domaine (zones, vendeur, type de paiement) n'ont été trouvés. Les 31 285 tarifs nuls correspondent exactement aux courses « sans frais » et sont légitimes. Le tableau 4.1 présente les six règles retenues, numérotées comme dans la fonction `nettoyer()`, avec le nombre de messages concernés.
 
-*Tableau 4.1 – Anomalies de la zone brute et règles appliquées*
+*Tableau 4.1 – Règles de qualité et anomalies mesurées dans la zone brute (1 570 915 messages)*
 
-| Anomalie | Cas | Part | Règle | Action |
-| --- | ---: | ---: | --- | --- |
-| Durée négative (début après la fin) | 3 222 | 0,21 % | R3 | rejet |
-| Durée supérieure à 4 h | 1 566 | 0,10 % | R3 | rejet |
-| Montant négatif | 4 788 | 0,31 % | R4 | valeur absolue |
-| Distance nulle | 15 857 | 1,01 % | R5 | distance mise à `null` |
-| Distance supérieure à 100 km | 606 | 0,04 % | R5 | distance mise à `null` |
-| Passagers absents ou égaux à 0 | 15 603 + 3 170 | 1,19 % | R6 | `null` (remplacé par 1 dans le modèle) |
+| Règle | Anomalie | Cas | Part | Action |
+| --- | --- | ---: | ---: | --- |
+| R1 | Message illisible ou heure de fin absente | 0 | 0 % | rejet |
+| R2 | Heure de début absente | 0 | 0 % | rejet |
+| R3 | Durée négative (début après la fin) | 3 222 | 0,21 % | rejet |
+| R3 | Durée supérieure à 4 h | 1 566 | 0,10 % | rejet |
+| R4 | Montant négatif | 4 788 | 0,31 % | correction : valeur absolue |
+| R5 | Distance nulle | 15 857 | 1,01 % | correction : distance mise à `null` |
+| R5 | Distance supérieure à 100 km | 606 | 0,04 % | correction : distance mise à `null` |
+| R6 | Nombre de passagers égal à 0 | 3 170 | 0,20 % | correction : mis à `null` |
+| – | Nombre de passagers absent (déjà `null`) | 15 603 | 0,99 % | aucune (remplacé par 1 dans le modèle) |
+
+R1 et R2 ne détectent rien dans l'historique, mais elles sont conservées comme garde-fous pour le flux de démonstration. De même, le contrôle de vitesse de R5 (plus de 120 km/h) ne détecte aucun cas supplémentaire une fois les distances aberrantes neutralisées.
 
 Les règles suivent un principe unique : **si l'horodatage n'est pas fiable, la course est rejetée ; si seule une mesure est fausse, elle est neutralisée et la course est conservée.** L'heure de fin détermine la fenêtre à laquelle la course contribue ; une course aux horodatages contradictoires ne peut pas être placée dans le temps. À l'inverse, une course dont seule la distance est fausse a bien eu lieu et a rapporté un revenu.
 
