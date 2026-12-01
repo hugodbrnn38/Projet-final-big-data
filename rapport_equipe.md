@@ -1,0 +1,193 @@
+# INF6303 – Projet de session : une plateforme de VTC en temps réel
+
+**Rapport d'équipe — Mandat M6 (qualité de service)**
+
+> Document de travail commun. Chaque membre rédige ses sections ; la mise en page finale
+> (page de garde, table des matières, pagination, normes de l'UQO) sera faite à l'assemblage du PDF.
+> Budget indicatif : environ 15 pages hors annexes, soit 1 à 2 pages par section.
+> Les chiffres des sections 4 et 6 proviennent de `resultats/analyse_lots.json`,
+> `resultats/plan_requete3.txt` et des captures du dossier `rapport/captures/`.
+
+| Section | Responsable | Pages visées | État |
+| --- | --- | ---: | --- |
+| 1. Introduction | à attribuer | 1 | à rédiger |
+| 2. Architecture | P1 | 2 | à rédiger |
+| 3. Ingestion et stockage | P1 | 1,5 | à rédiger |
+| **4. Qualité des données** | **P2** | **1,25** | **rédigée** |
+| 5. Traitement en continu | P1 / P3 | 2 | à rédiger |
+| **6. Analyses en lots** | **P2** | **1,75** | **rédigée** |
+| 7. Modèle de prédiction | P4 | 1,5 | à rédiger |
+| 8. Évaluation du pipeline | P3 / P5 | 2 | à rédiger |
+| 9. Tableau de bord | P5 | 1,5 | à rédiger |
+| 10. Discussion et conclusion | tous | 1 | à rédiger |
+| Annexes | tous | hors limite | en cours |
+
+---
+
+## 4. Qualité des données
+
+### 4.1 Anomalies observées et règles retenues
+
+La qualité a été évaluée sur la zone brute de HDFS, qui conserve les 1 570 915 messages de l'historique tels que reçus (programme `04_analyse_lots.py`, TODO 4). Les conditions d'anomalie sont définies une seule fois, dans la fonction `anomalies()` de `commun.py` : le programme 04 s'en sert pour les compter et la fonction `nettoyer()` (TODO 1) pour les traiter, ce qui garantit que le diagnostic et le traitement ne divergent pas.
+
+L'exploration n'a révélé aucun message illisible, aucun horodatage manquant, aucun doublon et aucun code hors de son domaine (zones, vendeur, type de paiement). Les 31 285 tarifs nuls correspondent exactement aux courses « sans frais » et sont légitimes. Les anomalies réelles sont regroupées dans le tableau 4.1.
+
+*Tableau 4.1 – Anomalies de la zone brute et règles appliquées*
+
+| Anomalie | Cas | Part | Règle | Action |
+| --- | ---: | ---: | --- | --- |
+| Durée négative (début après la fin) | 3 222 | 0,21 % | R3 | rejet |
+| Durée supérieure à 4 h | 1 566 | 0,10 % | R3 | rejet |
+| Montant négatif | 4 788 | 0,31 % | R4 | valeur absolue |
+| Distance nulle | 15 857 | 1,01 % | R5 | distance mise à `null` |
+| Distance supérieure à 100 km | 606 | 0,04 % | R5 | distance mise à `null` |
+| Passagers absents ou égaux à 0 | 15 603 + 3 170 | 1,19 % | R6 | `null` (remplacé par 1 dans le modèle) |
+
+Les règles suivent un principe unique : **si l'horodatage n'est pas fiable, la course est rejetée ; si seule une mesure est fausse, elle est neutralisée et la course est conservée.** L'heure de fin détermine la fenêtre à laquelle la course contribue ; une course aux horodatages contradictoires ne peut pas être placée dans le temps. À l'inverse, une course dont seule la distance est fausse a bien eu lieu et a rapporté un revenu.
+
+Les seuils découlent des distributions. Au-delà d'une heure, le nombre de courses décroît naturellement par tranche d'une heure (41 398, 1 738, 109, puis 6), puis se stabilise autour de 60 par heure jusqu'à 29 h : ce plateau artificiel justifie le seuil de **240 min**. Les distances décroissent jusqu'à 69 km, puis aucune n'apparaît avant 300 km, et les valeurs suivantes atteignent 8 998 km : le seuil de **100 km** se situe dans ce vide. Enfin, les 4 788 totaux négatifs vérifient tous |total| = |tarif| + pourboire + frais : ce sont des inversions de signe, et non des remboursements.
+
+La règle R5 est essentielle pour le mandat M6. Une distance nulle donnerait une vitesse de 0 km/h, donc une fausse course « lente ». Mise à `null`, la distance laisse la course dans les volumes et le revenu, mais l'exclut des vitesses et de la cible du modèle. Toutes les règles portent sur une course à la fois, sans état : elles s'appliquent à l'identique en continu (02, 03) et en lots (04, 05). La déduplication, qui exigerait un état en continu, est faite en lots (`dropDuplicates`).
+
+### 4.2 Effet du nettoyage sur les volumes
+
+La zone nettoyée a été reconstruite en rejouant Kafka, après avoir effacé la zone nettoyée et son checkpoint. Elle contient **1 566 127 courses** : 4 788 ont été rejetées (0,305 %), toutes pour une durée invalide. Ce nombre est égal, par coïncidence, à celui des montants négatifs, qui sont corrigés et non rejetés. Recalculé en lots sur la zone brute, le même nettoyage donne exactement le même volume (écart nul), ce qui confirme que le rejeu est complet et que les règles se comportent de la même façon en continu et en lots.
+
+![Requêtes de l'archivage après le rejeu](rapport/captures/rejeu_requetes.png)
+
+*Figure 4.1 – Requêtes de l'archivage après le rejeu. La zone nettoyée a été reconstruite en six micro-lots (0 à 5) ; la zone brute, reprise à son checkpoint, n'a traité aucun message (NaN) et n'a donc pas été dupliquée.*
+
+À l'échelle d'un micro-lot (figure 4.2), le filtre des règles de rejet conserve 70 717 des 70 931 messages lus, soit 0,30 % de rejets, conforme au taux global. Les corrections sont des projections qui ne suppriment aucune ligne.
+
+![Plan d'un micro-lot de la zone nettoyée](rapport/captures/microlot_nettoyage.png)
+
+*Figure 4.2 – Plan d'un micro-lot de la zone nettoyée : le filtre applique les rejets, la projection les corrections.*
+
+**Limites.** Les seuils, fixés sur avril 2026, rejetteraient à tort de vraies courses de plus de 4 h (pont fermé, tempête). Et un doublon publié pendant la démonstration serait compté deux fois dans MongoDB, puisque la déduplication n'est faite qu'en lots ; `dropDuplicatesWithinWatermark` le traiterait en continu, au prix d'un état supplémentaire.
+
+---
+
+## 6. Analyses en lots
+
+Les requêtes portent sur la zone nettoyée, dédupliquée sur `course_id`, jointe à la table des zones. La part des courses lentes (moins de 15 km/h) est calculée sur les courses dont la vitesse est connue, selon la même définition que l'indicateur M6 en continu. La requête 1, fournie, montre que les zones les plus rentables sont au centre d'Ottawa (Centre-ville : 164 668 courses, 3,34 M$). Les requêtes 2 et 3, conçues pour M6, cherchent **où**, **quand** et **sur quels trajets** le service ralentit. Leur code figure à l'annexe C.
+
+### 6.1 Requête 2 : où et quand le service ralentit-il ?
+
+La requête calcule, par secteur de départ et par période, la vitesse moyenne et la part des courses lentes. Le tableau 6.1 compare la pointe du soir en semaine (15 h à 19 h) au reste de la semaine ; la pointe du matin donne des valeurs presque identiques.
+
+*Tableau 6.1 – Part des courses lentes et vitesse moyenne par secteur de départ*
+
+| Secteur | Pointe du soir | Hors pointe | Facteur |
+| --- | ---: | ---: | ---: |
+| Ottawa-Centre | 65,7 % (13,9 km/h) | 23,8 % (18,6 km/h) | × 2,8 |
+| Hull | 60,5 % (14,5 km/h) | 16,9 % (19,7 km/h) | × 3,6 |
+| Gatineau | 25,9 % (18,1 km/h) | 7,4 % (24,7 km/h) | × 3,5 |
+| Ottawa-Ouest | 21,4 % (18,7 km/h) | 7,3 % (25,9 km/h) | × 2,9 |
+| Ottawa-Est | 19,7 % (18,9 km/h) | 5,4 % (26,0 km/h) | × 3,6 |
+| Aéroport | 17,6 % (19,2 km/h) | 7,3 % (26,8 km/h) | × 2,4 |
+
+Les ralentissements se concentrent dans les deux centres-villes : en pointe, deux courses sur trois partant d'Ottawa-Centre sont lentes, et la vitesse moyenne y passe sous le seuil de 15 km/h. Partout, la pointe multiplie la part des courses lentes par 2,4 à 3,6. La fin de semaine se comporte comme la semaine hors pointe (23,9 % contre 23,8 % à Ottawa-Centre) : ce sont les déplacements domicile-travail qui causent les ralentissements. Pour l'indicateur en continu, ces valeurs servent de référence : 65 % de courses lentes à Ottawa-Centre est normal à 17 h, mais anormal un samedi.
+
+### 6.2 Requête 3 : les traversées entre Gatineau et Ottawa sont-elles plus lentes ?
+
+La région est coupée par la rivière des Outaouais. La requête rattache chaque zone à sa province d'après son secteur, à l'aide de deux jointures avec la table des zones (départ et arrivée), puis compare quatre types de trajets en pointe et hors pointe (tableau 6.2).
+
+*Tableau 6.2 – Types de trajets en pointe (semaine, 7 h-10 h et 15 h-19 h) et hors pointe (reste du temps)*
+
+| Trajet | Courses | Distance moy. | Durée hors pointe → pointe | Courses lentes hors pointe → pointe |
+| --- | ---: | ---: | --- | --- |
+| Gatineau vers Ottawa | 316 602 | 8,3 km | 20,4 → 28,4 min | 8,2 % → 38,0 % (× 4,6) |
+| Ottawa vers Gatineau | 262 082 | 7,9 km | 20,2 → 27,8 min | 9,8 % → 43,4 % (× 4,4) |
+| Interne au Québec | 314 948 | 6,0 km | 15,3 → 21,1 min | 14,7 % → 41,5 % (× 2,8) |
+| Interne à l'Ontario | 644 515 | 4,9 km | 13,5 → 18,2 min | 23,0 % → 57,1 % (× 2,5) |
+
+Les traversées sont les trajets les plus pénalisés par la pointe : pour la même distance, elles durent 8 minutes de plus et leur part de courses lentes est multipliée par plus de quatre, contre moins de trois pour les trajets internes. Hors pointe, au contraire, ce sont les trajets les plus fluides. Les ponts forment donc un goulot d'étranglement propre aux heures de pointe, sur des trajets qui représentent 38 % de l'activité. Le passage d'une province à l'autre serait une variable utile pour le modèle de la section 7. Les trajets internes à l'Ontario restent les plus lents dans l'absolu (57,1 %), car ils sont courts et concentrés dans Ottawa-Centre.
+
+**Limites.** La vitesse moyenne donne le même poids à toutes les courses, quelle que soit leur longueur. Les périodes reposent sur l'heure de prise en charge. Enfin, le pont réellement emprunté n'est pas connu.
+
+### 6.3 Analyse du plan d'exécution de la requête 3
+
+Le plan physique (`explain("formatted")`, fichier `resultats/plan_requete3.txt`) se résume en quatre étapes, séparées par des échanges de données entre partitions (*shuffles*).
+
+*Tableau 6.3 – Étapes du plan d'exécution de la requête 3*
+
+| Étape | Opérateurs Spark | Ce qui se passe | Volume |
+| --- | --- | --- | --- |
+| 1. Lecture | `Scan json` | Lecture de la zone nettoyée : seules 6 des 15 colonnes sont lues | 1,57 M lignes |
+| 2. Déduplication | `HashAggregate` → `Exchange` → `HashAggregate` | Les lignes sont regroupées par `course_id` pour éliminer les doublons : **c'est le shuffle le plus coûteux** | 143,4 MiB échangés |
+| 3. Jointures | 2 × `BroadcastHashJoin` | La table des zones est copiée vers chaque tâche ; les courses ne sont pas déplacées | 47 zones diffusées une seule fois |
+| 4. Agrégation | `HashAggregate` → `Exchange` → `HashAggregate` | Des moyennes partielles par partition, puis combinées | 64 lignes, 8,5 KiB échangés → 8 lignes |
+
+Quatre optimisations de Spark ressortent :
+
+- **Élagage des colonnes.** Le lecteur JSON ne garde que les colonnes utiles à la requête.
+- **Jointure par diffusion réutilisée.** La table des zones est diffusée une seule fois ; la seconde jointure réutilise cette diffusion (`ReusedExchange`) au lieu de la recalculer.
+- **Poussée des prédicats.** La condition « province connue », écrite après les jointures, est appliquée dès la lecture de `zones.csv` : seules 47 zones sont diffusées, au lieu de 49 dans la requête 1.
+- **Agrégation en deux phases.** Grâce aux moyennes partielles, 1,57 million de lignes se réduisent à 64 avant d'être échangées.
+
+Le point faible est la déduplication : elle déplace 143 MiB alors que l'historique ne contient aucun doublon, et chaque requête la refait. Mettre en cache la table dédupliquée, ou l'écrire une fois pour toutes en Parquet (format en colonnes, à lecture vectorisée), réduirait fortement ce coût.
+
+---
+
+## Annexes (contribution de P2)
+
+### A. Répartition du travail — P2 : Qualité des données et analyses SQL
+
+- Exploration de la qualité de la zone brute (`04_analyse_lots.py`, TODO 4) et règles de nettoyage (`commun.py`, TODO 1).
+- Reconstruction de la zone nettoyée par rejeu de Kafka et bilan des volumes.
+- Requêtes Spark SQL 2 et 3 et analyse du plan d'exécution.
+- Correction du chemin de la table des zones (`ZONES_CSV`). Le chemin sans préfixe était résolu dans HDFS, puisque `fs.defaultFS` pointe vers HDFS ; le préfixe `file://` désigne désormais le disque du conteneur. Cette correction débloque aussi le programme 03.
+- Rédaction des sections 4 et 6, et de la procédure de reconstruction de la zone nettoyée (README), remise à P4.
+
+### B. Déclaration d'usage de l'IA générative (partie de P2)
+
+| Outil | Parties concernées | Vérification |
+| --- | --- | --- |
+| Claude (Anthropic), assistant de programmation | Exploration préliminaire des données, code des TODO 1 et 4, requêtes 2 et 3, première version des sections 4 et 6 | Code exécuté sur l'environnement Docker du projet ; chaque chiffre vérifié dans `resultats/analyse_lots.json`, le plan et les captures ; contrôles sur la zone nettoyée (aucune valeur hors des règles, écart nul entre continu et lots) ; chaque règle et chaque ligne de code relues et comprises |
+
+### C. Code des requêtes 2 et 3
+
+La vue `trajets` ajoute à chaque course nettoyée sa durée (`duree_min`), sa vitesse (`vitesse_kmh`, nulle si la distance a été neutralisée), l'heure (`heure_depart`) et le jour (`jour_depart`) de la prise en charge.
+
+**Requête 2 – Lenteur par secteur de départ et par période**
+
+```sql
+WITH t AS (
+    SELECT z.secteur, t.duree_min, t.vitesse_kmh,
+           CASE WHEN t.jour_depart IN (1, 7)          THEN '4. fin de semaine'
+                WHEN t.heure_depart BETWEEN 7 AND 9   THEN '1. pointe du matin (7 h-10 h)'
+                WHEN t.heure_depart BETWEEN 15 AND 18 THEN '2. pointe du soir (15 h-19 h)'
+                ELSE '3. semaine hors pointe' END AS periode
+    FROM trajets t JOIN zones z ON t.zone_depart = z.zone_id
+    WHERE z.secteur NOT IN ('Inconnu', 'Hors région'))
+SELECT secteur, periode, COUNT(*) AS nb_courses,
+       ROUND(AVG(duree_min), 1) AS duree_moy_min,
+       ROUND(AVG(vitesse_kmh), 1) AS vitesse_moy_kmh,
+       ROUND(100 * AVG(CAST(vitesse_kmh < 15 AS DOUBLE)), 1) AS pct_courses_lentes
+FROM t GROUP BY secteur, periode ORDER BY secteur, periode
+```
+
+**Requête 3 – Traversées interprovinciales**
+
+```sql
+WITH t AS (
+    SELECT CASE WHEN zd.secteur IN ('Hull','Gatineau','Aylmer','Buckingham-Masson') THEN 'QC'
+                WHEN zd.secteur LIKE 'Ottawa%' OR zd.secteur = 'Aéroport' THEN 'ON' END AS prov_dep,
+           CASE WHEN za.secteur IN ('Hull','Gatineau','Aylmer','Buckingham-Masson') THEN 'QC'
+                WHEN za.secteur LIKE 'Ottawa%' OR za.secteur = 'Aéroport' THEN 'ON' END AS prov_arr,
+           CASE WHEN t.jour_depart NOT IN (1, 7)
+                     AND (t.heure_depart BETWEEN 7 AND 9 OR t.heure_depart BETWEEN 15 AND 18)
+                THEN 'pointe' ELSE 'hors pointe' END AS moment,
+           t.distance_km, t.duree_min, t.vitesse_kmh
+    FROM trajets t
+    JOIN zones zd ON t.zone_depart  = zd.zone_id
+    JOIN zones za ON t.zone_arrivee = za.zone_id
+), typees AS (
+    SELECT CASE WHEN prov_dep = prov_arr THEN concat('intra-', prov_dep)
+                ELSE concat(prov_dep, ' vers ', prov_arr) END AS trajet, *
+    FROM t WHERE prov_dep IS NOT NULL AND prov_arr IS NOT NULL)
+SELECT trajet, moment, COUNT(*) AS nb_courses, ROUND(AVG(distance_km), 2) AS distance_moy_km,
+       ROUND(AVG(duree_min), 1) AS duree_moy_min, ROUND(AVG(vitesse_kmh), 1) AS vitesse_moy_kmh,
+       ROUND(100 * AVG(CAST(vitesse_kmh < 15 AS DOUBLE)), 1) AS pct_courses_lentes
+FROM typees GROUP BY trajet, moment ORDER BY trajet, moment
+```

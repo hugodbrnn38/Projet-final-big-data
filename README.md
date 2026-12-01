@@ -167,6 +167,21 @@ docker compose exec spark spark-submit 02_flux_archivage.py
 ```
 La zone brute, elle, reprend à son checkpoint : elle n'est pas dupliquée.
 
+### Règles de qualité (P2 : TODO 1 et 4)
+
+Les règles sont dans `nettoyer` (`src/commun.py`). Leurs conditions sont regroupées dans `anomalies()`, que `04` réutilise pour compter chaque anomalie. Les seuils sont `DUREE_MAX_MIN = 240`, `DISTANCE_MAX_KM = 100` et `VITESSE_MAX_KMH = 120`.
+
+| Règle | Action | Constat sur l'historique (1 570 915 messages) |
+| --- | --- | --- |
+| R1 message illisible ou `fin` absente | rejet | 0 |
+| R2 `debut` absent | rejet | 0 |
+| R3 durée ≤ 0 ou > 4 h | rejet | 3 222 durées ≤ 0 + 1 566 durées > 4 h (plateau artificiel de 5 h à 29 h) |
+| R4 montant négatif | valeur absolue | 4 788 inversions de signe : \|total\| = \|tarif\| + pourboire + frais |
+| R5 distance nulle, > 100 km ou vitesse > 120 km/h | distance mise à `null` | 15 857 distances nulles + 606 distances de 300 à 8 998 km |
+| R6 passagers ≤ 0 | mis à `null` (remplacé par 1 dans le modèle) | 3 170 (et 15 603 déjà absents) |
+
+Volumes attendus après le rejeu : **1 566 127 courses nettoyées**, soit 4 788 rejets (0,305 %). Dans `resultats/analyse_lots.json`, `bilan_volumes.ecart_avec_nettoyage_en_lots` doit valoir 0. Sinon, la zone nettoyée n'a pas été reconstruite avec les règles actuelles : refaire l'étape 5. Les distances mises à `null` (environ 16 400) gardent la course dans les volumes et le revenu, mais l'excluent des vitesses et de la cible `lente`. Les règles ne gardent aucun état d'une course à l'autre, donc les doublons de `course_id` sont retirés en lots (`dropDuplicates` dans `04` et `05`).
+
 ### Étape 6 – Analyses en lots et modèle (TODO 4 et TODO 5)
 ```powershell
 docker compose exec spark spark-submit 04_analyse_lots.py

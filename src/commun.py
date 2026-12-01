@@ -3,7 +3,7 @@
 Ce module est importé par les programmes 02 à 06. Une règle écrite ici
 (par exemple le nettoyage) s'applique donc partout de la même façon.
 
-  À COMPLÉTER : TODO 1 (fonction nettoyer).
+  TODO 1 (fonction nettoyer, conditions anomalies) : complété par P2.
   Le reste est FOURNI.
 """
 from pyspark.sql import functions as F
@@ -29,7 +29,7 @@ ZONE_BRUTE = f"{HDFS}/brute"                 # messages tels que reçus
 ZONE_NETTOYEE = f"{HDFS}/nettoyee"           # courses valides, JSON partitionné par date
 MODELE = f"{HDFS}/modeles/{MANDAT}"          # modèle MLlib entraîné (étape 05)
 CHECKPOINTS = f"{HDFS}/checkpoints"          # un sous-dossier par requête en continu
-ZONES_CSV = "/projet/data/zones.csv"
+ZONES_CSV = "file:///projet/data/zones.csv"   # disque du conteneur (fs.defaultFS = HDFS)
 MONGO_URI = "mongodb://inf6303:inf6303@mongo:27017/?authSource=admin"
 MONGO_BASE = "projet"
 RESULTATS = "/projet/resultats"
@@ -88,18 +88,86 @@ def analyser(brut):
 # ---------------------------------------------------------------------------
 # TODO 1 - Règles de qualité des données
 # ---------------------------------------------------------------------------
-def nettoyer(courses):
-    """Retourne uniquement les courses jugées valides.
+# Seuils établis à partir de l'exploration de la zone brute (programme 04) :
+#  - durée : la traîne naturelle s'éteint vers 4 h (41 398 courses entre 1 et 2 h, 1 738
+#    entre 2 et 3 h, 109 entre 3 et 4 h), puis un plateau artificiel d'environ 60 courses
+#    par heure s'étend jusqu'à 29 h, avec des durées en heures rondes : « debut » corrompu ;
+#  - distance : aucune course entre 69 et 300 km ; au-delà (jusqu'à 8 998 km), compteur faux ;
+#  - vitesse : au-delà de 120 km/h, la course est physiquement impossible en ville.
+DUREE_MAX_MIN = 240
+DISTANCE_MAX_KM = 100
+VITESSE_MAX_KMH = 120
+MONTANTS = ["tarif", "pourboire", "frais", "total"]
 
-    Fourni : les messages illisibles et les courses sans heure de fin sont écartés.
-    À COMPLÉTER : vos règles, établies à partir de votre exploration de la zone brute
-    (TODO 4, programme 04) et justifiées dans le rapport.
+
+def _duree_secondes():
+    return F.unix_timestamp("fin") - F.unix_timestamp("debut")
+
+
+def anomalies():
+    """Conditions d'anomalie, partagées par nettoyer() et par l'exploration du programme 04.
+
+    Retourne {nom: (action, condition)} ; action vaut « rejet » (la course est écartée)
+    ou « correction » (la valeur fautive est corrigée ou mise à null, la course est gardée).
     """
-    return (courses
-            .filter(F.col("course_id").isNotNull())
-            .filter(F.col("fin").isNotNull())
-            # TODO 1
-            )
+    duree = _duree_secondes()
+    dist = F.col("distance_km")
+    return {
+        # Rejets : l'heure de fin (temps de l'événement) ou la durée n'est pas fiable
+        "message_illisible": ("rejet", F.col("course_id").isNull()),
+        "fin_absente": ("rejet", F.col("fin").isNull()),
+        "debut_absent": ("rejet", F.col("debut").isNull()),
+        "duree_non_positive": ("rejet", duree <= 0),
+        "duree_excessive": ("rejet", duree > DUREE_MAX_MIN * 60),
+        # Corrections : la course a eu lieu, seule une mesure est fautive
+        "montant_negatif": ("correction", (F.col("tarif") < 0) | (F.col("pourboire") < 0)
+                            | (F.col("frais") < 0) | (F.col("total") < 0)),
+        "distance_absente": ("correction", dist.isNull() | F.isnan(dist)),
+        "distance_nulle": ("correction", dist <= 0),
+        "distance_excessive": ("correction", dist > DISTANCE_MAX_KM),
+        "vitesse_impossible": ("correction", (duree > 0) & (dist <= DISTANCE_MAX_KM)
+                               & (dist * 3600.0 / duree > VITESSE_MAX_KMH)),
+        "passagers_absent": ("correction", F.col("passagers").isNull()),
+        "passagers_zero": ("correction", F.col("passagers") <= 0),
+    }
+
+
+def nettoyer(courses):
+    """Retourne uniquement les courses jugées valides, avec les valeurs fautives corrigées.
+
+    Règles (constats et volumes : resultats/analyse_lots.json, section « qualite ») :
+      R1 rejet       message illisible, ou heure de fin absente                 [fourni]
+      R2 rejet       heure de début absente
+      R3 rejet       durée <= 0 (début après la fin) ou durée > DUREE_MAX_MIN :
+                     les horodatages ne sont pas fiables, donc la fenêtre non plus
+      R4 correction  montant négatif -> valeur absolue (inversion de signe observée :
+                     total = -(|tarif| + pourboire + frais))
+      R5 correction  distance absente, nulle, > DISTANCE_MAX_KM ou donnant une vitesse
+                     > VITESSE_MAX_KMH -> null : la course compte dans les volumes et le
+                     revenu, mais pas dans les vitesses (sinon une distance 0 ferait une
+                     fausse course « lente » pour M6)
+      R6 correction  passagers <= 0 -> null (caracteristiques() remplace null par 1)
+
+    Toutes les règles portent sur une course à la fois (aucun état) : elles s'appliquent
+    à l'identique en continu (02, 03) et en lots (04, 05). Les doublons de course_id,
+    qui exigeraient un état en continu, sont retirés en lots (dropDuplicates en 04 et 05).
+    """
+    duree = _duree_secondes()
+    dist = F.col("distance_km")
+    distance_valide = (dist.isNotNull() & ~F.isnan(dist)
+                       & (dist > 0) & (dist <= DISTANCE_MAX_KM)
+                       & (dist * 3600.0 / duree <= VITESSE_MAX_KMH))
+    courses = (courses
+               .filter(F.col("course_id").isNotNull())
+               .filter(F.col("fin").isNotNull())
+               # TODO 1
+               .filter(F.col("debut").isNotNull())
+               .filter((duree > 0) & (duree <= DUREE_MAX_MIN * 60))
+               .withColumn("distance_km", F.when(distance_valide, dist))
+               .withColumn("passagers", F.when(F.col("passagers") > 0, F.col("passagers"))))
+    for m in MONTANTS:
+        courses = courses.withColumn(m, F.abs(F.col(m)))
+    return courses
 
 
 # ---------------------------------------------------------------------------

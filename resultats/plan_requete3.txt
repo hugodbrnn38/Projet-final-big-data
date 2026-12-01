@@ -1,0 +1,315 @@
+== Physical Plan ==
+AdaptiveSparkPlan (54)
++- == Final Plan ==
+   ResultQueryStage (30)
+   +- * Sort (29)
+      +- AQEShuffleRead (28), coalesced
+         +- ShuffleQueryStage (27), Statistics(sizeInBytes=704.0 B, rowCount=8)
+            +- Exchange (26)
+               +- * HashAggregate (25)
+                  +- AQEShuffleRead (24), coalesced
+                     +- ShuffleQueryStage (23), Statistics(sizeInBytes=7.5 KiB, rowCount=64)
+                        +- Exchange (22)
+                           +- * HashAggregate (21)
+                              +- * Project (20)
+                                 +- * Project (19)
+                                    +- * BroadcastHashJoin Inner BuildRight (18)
+                                       :- * Project (15)
+                                       :  +- * BroadcastHashJoin Inner BuildRight (14)
+                                       :     :- * Project (8)
+                                       :     :  +- * Filter (7)
+                                       :     :     +- * HashAggregate (6)
+                                       :     :        +- ShuffleQueryStage (5), Statistics(sizeInBytes=143.4 MiB, rowCount=1.57E+6)
+                                       :     :           +- Exchange (4)
+                                       :     :              +- * HashAggregate (3)
+                                       :     :                 +- * Project (2)
+                                       :     :                    +- Scan json  (1)
+                                       :     +- BroadcastQueryStage (13), Statistics(sizeInBytes=32.0 MiB, rowCount=47)
+                                       :        +- BroadcastExchange (12)
+                                       :           +- * Project (11)
+                                       :              +- * Filter (10)
+                                       :                 +- Scan csv  (9)
+                                       +- BroadcastQueryStage (17), Statistics(sizeInBytes=32.0 MiB, rowCount=47)
+                                          +- ReusedExchange (16)
++- == Initial Plan ==
+   Sort (53)
+   +- Exchange (52)
+      +- HashAggregate (51)
+         +- Exchange (50)
+            +- HashAggregate (49)
+               +- Project (48)
+                  +- Project (47)
+                     +- BroadcastHashJoin Inner BuildRight (46)
+                        :- Project (41)
+                        :  +- BroadcastHashJoin Inner BuildRight (40)
+                        :     :- Project (36)
+                        :     :  +- Filter (35)
+                        :     :     +- HashAggregate (34)
+                        :     :        +- Exchange (33)
+                        :     :           +- HashAggregate (32)
+                        :     :              +- Project (31)
+                        :     :                 +- Scan json  (1)
+                        :     +- BroadcastExchange (39)
+                        :        +- Project (38)
+                        :           +- Filter (37)
+                        :              +- Scan csv  (9)
+                        +- BroadcastExchange (45)
+                           +- Project (44)
+                              +- Filter (43)
+                                 +- Scan csv  (42)
+
+
+(1) Scan json 
+Output [7]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444, date#6452]
+Batched: false
+Location: MetadataLogFileIndex [hdfs://namenode:9000/projet/nettoyee]
+ReadSchema: struct<course_id:bigint,debut:timestamp,fin:timestamp,distance_km:double,zone_depart:int,zone_arrivee:int>
+
+(2) Project [codegen id : 1]
+Output [6]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444]
+Input [7]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444, date#6452]
+
+(3) HashAggregate [codegen id : 1]
+Input [6]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444]
+Keys [1]: [course_id#6437L]
+Functions [5]: [partial_first(debut#6439, false), partial_first(fin#6440, false), partial_first(distance_km#6442, false), partial_first(zone_depart#6443, false), partial_first(zone_arrivee#6444, false)]
+Aggregate Attributes [10]: [first#6519, valueSet#6520, first#6521, valueSet#6522, first#6523, valueSet#6524, first#6525, valueSet#6526, first#6527, valueSet#6528]
+Results [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+
+(4) Exchange
+Input [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+Arguments: hashpartitioning(course_id#6437L, 8), ENSURE_REQUIREMENTS, [plan_id=2440]
+
+(5) ShuffleQueryStage
+Output [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+Arguments: 0
+
+(6) HashAggregate [codegen id : 4]
+Input [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+Keys [1]: [course_id#6437L]
+Functions [5]: [first(debut#6439, false), first(fin#6440, false), first(distance_km#6442, false), first(zone_depart#6443, false), first(zone_arrivee#6444, false)]
+Aggregate Attributes [5]: [first(debut#6439)()#6475, first(fin#6440)()#6477, first(distance_km#6442)()#6481, first(zone_depart#6443)()#6483, first(zone_arrivee#6444)()#6485]
+Results [5]: [first(debut#6439)()#6475 AS debut#6476, first(fin#6440)()#6477 AS fin#6478, first(distance_km#6442)()#6481 AS distance_km#6482, first(zone_depart#6443)()#6483 AS zone_depart#6484, first(zone_arrivee#6444)()#6485 AS zone_arrivee#6486]
+
+(7) Filter [codegen id : 4]
+Input [5]: [debut#6476, fin#6478, distance_km#6482, zone_depart#6484, zone_arrivee#6486]
+Condition : (isnotnull(zone_depart#6484) AND isnotnull(zone_arrivee#6486))
+
+(8) Project [codegen id : 4]
+Output [7]: [distance_km#6482, zone_depart#6484, zone_arrivee#6486, cast((cast((unix_timestamp(fin#6478, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true) - unix_timestamp(debut#6476, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true)) as decimal(20,0)) / 60.0) as double) AS duree_min#6453, ((distance_km#6482 * 3600.0) / cast((unix_timestamp(fin#6478, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true) - unix_timestamp(debut#6476, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true)) as double)) AS vitesse_kmh#6454, hour(debut#6476, Some(America/Toronto)) AS heure_depart#6455, dayofweek(cast(debut#6476 as date)) AS jour_depart#6456]
+Input [5]: [debut#6476, fin#6478, distance_km#6482, zone_depart#6484, zone_arrivee#6486]
+
+(9) Scan csv 
+Output [2]: [zone_id#6457, secteur#6458]
+Batched: false
+Location: InMemoryFileIndex [file:/projet/data/zones.csv]
+ReadSchema: struct<zone_id:string,secteur:string>
+
+(10) Filter [codegen id : 2]
+Input [2]: [zone_id#6457, secteur#6458]
+Condition : (CASE WHEN secteur#6458 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN true WHEN (StartsWith(secteur#6458, Ottawa) OR (secteur#6458 = Aéroport)) THEN true ELSE false END AND isnotnull(cast(zone_id#6457 as int)))
+
+(11) Project [codegen id : 2]
+Output [2]: [cast(zone_id#6457 as int) AS zone_id#6462, secteur#6458]
+Input [2]: [zone_id#6457, secteur#6458]
+
+(12) BroadcastExchange
+Input [2]: [zone_id#6462, secteur#6458]
+Arguments: HashedRelationBroadcastMode(List(cast(input[0, int, true] as bigint)),false), [plan_id=2457]
+
+(13) BroadcastQueryStage
+Output [2]: [zone_id#6462, secteur#6458]
+Arguments: 1
+
+(14) BroadcastHashJoin [codegen id : 4]
+Left keys [1]: [zone_depart#6484]
+Right keys [1]: [zone_id#6462]
+Join type: Inner
+Join condition: None
+
+(15) Project [codegen id : 4]
+Output [7]: [distance_km#6482, zone_arrivee#6486, duree_min#6453, vitesse_kmh#6454, heure_depart#6455, jour_depart#6456, secteur#6458]
+Input [9]: [distance_km#6482, zone_depart#6484, zone_arrivee#6486, duree_min#6453, vitesse_kmh#6454, heure_depart#6455, jour_depart#6456, zone_id#6462, secteur#6458]
+
+(16) ReusedExchange [Reuses operator id: 12]
+Output [2]: [zone_id#6468, secteur#6464]
+
+(17) BroadcastQueryStage
+Output [2]: [zone_id#6468, secteur#6464]
+Arguments: 3
+
+(18) BroadcastHashJoin [codegen id : 4]
+Left keys [1]: [zone_arrivee#6486]
+Right keys [1]: [zone_id#6468]
+Join type: Inner
+Join condition: None
+
+(19) Project [codegen id : 4]
+Output [6]: [CASE WHEN secteur#6458 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN QC WHEN (StartsWith(secteur#6458, Ottawa) OR (secteur#6458 = Aéroport)) THEN ON END AS prov_dep#6469, CASE WHEN secteur#6464 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN QC WHEN (StartsWith(secteur#6464, Ottawa) OR (secteur#6464 = Aéroport)) THEN ON END AS prov_arr#6470, CASE WHEN (NOT jour_depart#6456 IN (1,7) AND (((heure_depart#6455 >= 7) AND (heure_depart#6455 <= 9)) OR ((heure_depart#6455 >= 15) AND (heure_depart#6455 <= 18)))) THEN pointe ELSE hors pointe END AS moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+Input [9]: [distance_km#6482, zone_arrivee#6486, duree_min#6453, vitesse_kmh#6454, heure_depart#6455, jour_depart#6456, secteur#6458, zone_id#6468, secteur#6464]
+
+(20) Project [codegen id : 4]
+Output [5]: [CASE WHEN (prov_dep#6469 = prov_arr#6470) THEN concat(intra-, prov_dep#6469) ELSE concat(prov_dep#6469,  vers , prov_arr#6470) END AS trajet#6119, moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+Input [6]: [prov_dep#6469, prov_arr#6470, moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+
+(21) HashAggregate [codegen id : 4]
+Input [5]: [trajet#6119, moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+Keys [2]: [trajet#6119, moment#6471]
+Functions [5]: [partial_count(1), partial_avg(distance_km#6482), partial_avg(duree_min#6453), partial_avg(vitesse_kmh#6454), partial_avg(cast((vitesse_kmh#6454 < 15.0) as double))]
+Aggregate Attributes [9]: [count#6311L, sum#6503, count#6504L, sum#6505, count#6506L, sum#6507, count#6508L, sum#6509, count#6510L]
+Results [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+
+(22) Exchange
+Input [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+Arguments: hashpartitioning(trajet#6119, moment#6471, 8), ENSURE_REQUIREMENTS, [plan_id=2606]
+
+(23) ShuffleQueryStage
+Output [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+Arguments: 4
+
+(24) AQEShuffleRead
+Input [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+Arguments: coalesced
+
+(25) HashAggregate [codegen id : 5]
+Input [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+Keys [2]: [trajet#6119, moment#6471]
+Functions [5]: [count(1), avg(distance_km#6482), avg(duree_min#6453), avg(vitesse_kmh#6454), avg(cast((vitesse_kmh#6454 < 15.0) as double))]
+Aggregate Attributes [5]: [count(1)#6117L, avg(distance_km#6482)#6126, avg(duree_min#6453)#6127, avg(vitesse_kmh#6454)#6128, avg(cast((vitesse_kmh#6454 < 15.0) as double))#6129]
+Results [7]: [trajet#6119, moment#6471, count(1)#6117L AS nb_courses#6102L, round(avg(distance_km#6482)#6126, 2) AS distance_moy_km#6103, round(avg(duree_min#6453)#6127, 1) AS duree_moy_min#6104, round(avg(vitesse_kmh#6454)#6128, 1) AS vitesse_moy_kmh#6105, round((100.0 * avg(cast((vitesse_kmh#6454 < 15.0) as double))#6129), 1) AS pct_courses_lentes#6106]
+
+(26) Exchange
+Input [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: rangepartitioning(trajet#6119 ASC NULLS FIRST, moment#6471 ASC NULLS FIRST, 8), ENSURE_REQUIREMENTS, [plan_id=2651]
+
+(27) ShuffleQueryStage
+Output [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: 5
+
+(28) AQEShuffleRead
+Input [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: coalesced
+
+(29) Sort [codegen id : 6]
+Input [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: [trajet#6119 ASC NULLS FIRST, moment#6471 ASC NULLS FIRST], true, 0
+
+(30) ResultQueryStage
+Output [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: 6
+
+(31) Project
+Output [6]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444]
+Input [7]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444, date#6452]
+
+(32) HashAggregate
+Input [6]: [course_id#6437L, debut#6439, fin#6440, distance_km#6442, zone_depart#6443, zone_arrivee#6444]
+Keys [1]: [course_id#6437L]
+Functions [5]: [partial_first(debut#6439, false), partial_first(fin#6440, false), partial_first(distance_km#6442, false), partial_first(zone_depart#6443, false), partial_first(zone_arrivee#6444, false)]
+Aggregate Attributes [10]: [first#6519, valueSet#6520, first#6521, valueSet#6522, first#6523, valueSet#6524, first#6525, valueSet#6526, first#6527, valueSet#6528]
+Results [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+
+(33) Exchange
+Input [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+Arguments: hashpartitioning(course_id#6437L, 8), ENSURE_REQUIREMENTS, [plan_id=2373]
+
+(34) HashAggregate
+Input [11]: [course_id#6437L, first#6529, valueSet#6530, first#6531, valueSet#6532, first#6533, valueSet#6534, first#6535, valueSet#6536, first#6537, valueSet#6538]
+Keys [1]: [course_id#6437L]
+Functions [5]: [first(debut#6439, false), first(fin#6440, false), first(distance_km#6442, false), first(zone_depart#6443, false), first(zone_arrivee#6444, false)]
+Aggregate Attributes [5]: [first(debut#6439)()#6475, first(fin#6440)()#6477, first(distance_km#6442)()#6481, first(zone_depart#6443)()#6483, first(zone_arrivee#6444)()#6485]
+Results [5]: [first(debut#6439)()#6475 AS debut#6476, first(fin#6440)()#6477 AS fin#6478, first(distance_km#6442)()#6481 AS distance_km#6482, first(zone_depart#6443)()#6483 AS zone_depart#6484, first(zone_arrivee#6444)()#6485 AS zone_arrivee#6486]
+
+(35) Filter
+Input [5]: [debut#6476, fin#6478, distance_km#6482, zone_depart#6484, zone_arrivee#6486]
+Condition : (isnotnull(zone_depart#6484) AND isnotnull(zone_arrivee#6486))
+
+(36) Project
+Output [7]: [distance_km#6482, zone_depart#6484, zone_arrivee#6486, cast((cast((unix_timestamp(fin#6478, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true) - unix_timestamp(debut#6476, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true)) as decimal(20,0)) / 60.0) as double) AS duree_min#6453, ((distance_km#6482 * 3600.0) / cast((unix_timestamp(fin#6478, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true) - unix_timestamp(debut#6476, yyyy-MM-dd HH:mm:ss, Some(America/Toronto), true)) as double)) AS vitesse_kmh#6454, hour(debut#6476, Some(America/Toronto)) AS heure_depart#6455, dayofweek(cast(debut#6476 as date)) AS jour_depart#6456]
+Input [5]: [debut#6476, fin#6478, distance_km#6482, zone_depart#6484, zone_arrivee#6486]
+
+(37) Filter
+Input [2]: [zone_id#6457, secteur#6458]
+Condition : (CASE WHEN secteur#6458 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN true WHEN (StartsWith(secteur#6458, Ottawa) OR (secteur#6458 = Aéroport)) THEN true ELSE false END AND isnotnull(cast(zone_id#6457 as int)))
+
+(38) Project
+Output [2]: [cast(zone_id#6457 as int) AS zone_id#6462, secteur#6458]
+Input [2]: [zone_id#6457, secteur#6458]
+
+(39) BroadcastExchange
+Input [2]: [zone_id#6462, secteur#6458]
+Arguments: HashedRelationBroadcastMode(List(cast(input[0, int, true] as bigint)),false), [plan_id=2378]
+
+(40) BroadcastHashJoin
+Left keys [1]: [zone_depart#6484]
+Right keys [1]: [zone_id#6462]
+Join type: Inner
+Join condition: None
+
+(41) Project
+Output [7]: [distance_km#6482, zone_arrivee#6486, duree_min#6453, vitesse_kmh#6454, heure_depart#6455, jour_depart#6456, secteur#6458]
+Input [9]: [distance_km#6482, zone_depart#6484, zone_arrivee#6486, duree_min#6453, vitesse_kmh#6454, heure_depart#6455, jour_depart#6456, zone_id#6462, secteur#6458]
+
+(42) Scan csv 
+Output [2]: [zone_id#6463, secteur#6464]
+Batched: false
+Location: InMemoryFileIndex [file:/projet/data/zones.csv]
+ReadSchema: struct<zone_id:string,secteur:string>
+
+(43) Filter
+Input [2]: [zone_id#6463, secteur#6464]
+Condition : (CASE WHEN secteur#6464 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN true WHEN (StartsWith(secteur#6464, Ottawa) OR (secteur#6464 = Aéroport)) THEN true ELSE false END AND isnotnull(cast(zone_id#6463 as int)))
+
+(44) Project
+Output [2]: [cast(zone_id#6463 as int) AS zone_id#6468, secteur#6464]
+Input [2]: [zone_id#6463, secteur#6464]
+
+(45) BroadcastExchange
+Input [2]: [zone_id#6468, secteur#6464]
+Arguments: HashedRelationBroadcastMode(List(cast(input[0, int, true] as bigint)),false), [plan_id=2382]
+
+(46) BroadcastHashJoin
+Left keys [1]: [zone_arrivee#6486]
+Right keys [1]: [zone_id#6468]
+Join type: Inner
+Join condition: None
+
+(47) Project
+Output [6]: [CASE WHEN secteur#6458 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN QC WHEN (StartsWith(secteur#6458, Ottawa) OR (secteur#6458 = Aéroport)) THEN ON END AS prov_dep#6469, CASE WHEN secteur#6464 IN (Hull,Gatineau,Aylmer,Buckingham-Masson) THEN QC WHEN (StartsWith(secteur#6464, Ottawa) OR (secteur#6464 = Aéroport)) THEN ON END AS prov_arr#6470, CASE WHEN (NOT jour_depart#6456 IN (1,7) AND (((heure_depart#6455 >= 7) AND (heure_depart#6455 <= 9)) OR ((heure_depart#6455 >= 15) AND (heure_depart#6455 <= 18)))) THEN pointe ELSE hors pointe END AS moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+Input [9]: [distance_km#6482, zone_arrivee#6486, duree_min#6453, vitesse_kmh#6454, heure_depart#6455, jour_depart#6456, secteur#6458, zone_id#6468, secteur#6464]
+
+(48) Project
+Output [5]: [CASE WHEN (prov_dep#6469 = prov_arr#6470) THEN concat(intra-, prov_dep#6469) ELSE concat(prov_dep#6469,  vers , prov_arr#6470) END AS trajet#6119, moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+Input [6]: [prov_dep#6469, prov_arr#6470, moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+
+(49) HashAggregate
+Input [5]: [trajet#6119, moment#6471, distance_km#6482, duree_min#6453, vitesse_kmh#6454]
+Keys [2]: [trajet#6119, moment#6471]
+Functions [5]: [partial_count(1), partial_avg(distance_km#6482), partial_avg(duree_min#6453), partial_avg(vitesse_kmh#6454), partial_avg(cast((vitesse_kmh#6454 < 15.0) as double))]
+Aggregate Attributes [9]: [count#6311L, sum#6503, count#6504L, sum#6505, count#6506L, sum#6507, count#6508L, sum#6509, count#6510L]
+Results [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+
+(50) Exchange
+Input [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+Arguments: hashpartitioning(trajet#6119, moment#6471, 8), ENSURE_REQUIREMENTS, [plan_id=2388]
+
+(51) HashAggregate
+Input [11]: [trajet#6119, moment#6471, count#6320L, sum#6511, count#6512L, sum#6513, count#6514L, sum#6515, count#6516L, sum#6517, count#6518L]
+Keys [2]: [trajet#6119, moment#6471]
+Functions [5]: [count(1), avg(distance_km#6482), avg(duree_min#6453), avg(vitesse_kmh#6454), avg(cast((vitesse_kmh#6454 < 15.0) as double))]
+Aggregate Attributes [5]: [count(1)#6117L, avg(distance_km#6482)#6126, avg(duree_min#6453)#6127, avg(vitesse_kmh#6454)#6128, avg(cast((vitesse_kmh#6454 < 15.0) as double))#6129]
+Results [7]: [trajet#6119, moment#6471, count(1)#6117L AS nb_courses#6102L, round(avg(distance_km#6482)#6126, 2) AS distance_moy_km#6103, round(avg(duree_min#6453)#6127, 1) AS duree_moy_min#6104, round(avg(vitesse_kmh#6454)#6128, 1) AS vitesse_moy_kmh#6105, round((100.0 * avg(cast((vitesse_kmh#6454 < 15.0) as double))#6129), 1) AS pct_courses_lentes#6106]
+
+(52) Exchange
+Input [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: rangepartitioning(trajet#6119 ASC NULLS FIRST, moment#6471 ASC NULLS FIRST, 8), ENSURE_REQUIREMENTS, [plan_id=2391]
+
+(53) Sort
+Input [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: [trajet#6119 ASC NULLS FIRST, moment#6471 ASC NULLS FIRST], true, 0
+
+(54) AdaptiveSparkPlan
+Output [7]: [trajet#6119, moment#6471, nb_courses#6102L, distance_moy_km#6103, duree_moy_min#6104, vitesse_moy_kmh#6105, pct_courses_lentes#6106]
+Arguments: isFinalPlan=true
+
+

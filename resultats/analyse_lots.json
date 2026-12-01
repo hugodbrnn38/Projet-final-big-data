@@ -1,0 +1,636 @@
+{
+  "zone_brute_messages": 1570915,
+  "qualite": {
+    "doublons": {
+      "messages_kafka_en_double": 0,
+      "course_id_en_double": 0
+    },
+    "valeurs_manquantes": {
+      "passagers": {
+        "nb": 15603,
+        "pct": 0.993
+      }
+    },
+    "anomalies": {
+      "message_illisible": {
+        "action": "rejet",
+        "nb": 0,
+        "pct": 0.0
+      },
+      "fin_absente": {
+        "action": "rejet",
+        "nb": 0,
+        "pct": 0.0
+      },
+      "debut_absent": {
+        "action": "rejet",
+        "nb": 0,
+        "pct": 0.0
+      },
+      "duree_non_positive": {
+        "action": "rejet",
+        "nb": 3222,
+        "pct": 0.205
+      },
+      "duree_excessive": {
+        "action": "rejet",
+        "nb": 1566,
+        "pct": 0.1
+      },
+      "montant_negatif": {
+        "action": "correction",
+        "nb": 4788,
+        "pct": 0.305
+      },
+      "distance_absente": {
+        "action": "correction",
+        "nb": 0,
+        "pct": 0.0
+      },
+      "distance_nulle": {
+        "action": "correction",
+        "nb": 15857,
+        "pct": 1.009
+      },
+      "distance_excessive": {
+        "action": "correction",
+        "nb": 606,
+        "pct": 0.039
+      },
+      "vitesse_impossible": {
+        "action": "correction",
+        "nb": 0,
+        "pct": 0.0
+      },
+      "passagers_absent": {
+        "action": "correction",
+        "nb": 15603,
+        "pct": 0.993
+      },
+      "passagers_zero": {
+        "action": "correction",
+        "nb": 3170,
+        "pct": 0.202
+      }
+    },
+    "domaines": {
+      "zone_depart_hors_table": 0,
+      "zone_arrivee_hors_table": 0,
+      "zone_depart_inconnue_ou_hors_region": 18761,
+      "type_paiement_hors_1_4": 0,
+      "vendeur_hors_1_2": 0,
+      "passagers_plus_de_6": 0,
+      "tarif_nul": 31285,
+      "tarif_nul_sans_frais": 31285,
+      "total_negatif": 4788,
+      "total_negatif_inversion_de_signe_confirmee": 4788,
+      "total_incoherent_meme_en_valeur_absolue": 0
+    },
+    "quantiles": {
+      "niveaux": [
+        0.0,
+        0.001,
+        0.01,
+        0.5,
+        0.99,
+        0.999,
+        1.0
+      ],
+      "duree_min": [
+        -59.97,
+        -33.23,
+        1.62,
+        13.03,
+        79.72,
+        192.82,
+        1740.0
+      ],
+      "distance_km": [
+        0.0,
+        0.0,
+        0.0,
+        3.9,
+        29.38,
+        44.41,
+        8998.37
+      ],
+      "vitesse_kmh": [
+        -1911.32,
+        -11.02,
+        0.0,
+        18.84,
+        39.72,
+        50.32,
+        410357.39
+      ],
+      "tarif": [
+        -230.93,
+        -26.32,
+        0.0,
+        17.94,
+        101.12,
+        155.91,
+        306.97
+      ],
+      "total": [
+        -263.5,
+        -30.03,
+        0.9,
+        21.36,
+        117.13,
+        180.21,
+        345.99
+      ],
+      "passagers": [
+        0,
+        0,
+        1,
+        1,
+        4,
+        4,
+        4
+      ]
+    },
+    "duree_par_heure_au_dela_de_1h": {
+      "1": 41398,
+      "2": 1738,
+      "3": 109,
+      "4": 6,
+      "5": 60,
+      "6": 63,
+      "7": 66,
+      "8": 63,
+      "9": 71,
+      "10": 69,
+      "11": 69,
+      "12": 63,
+      "13": 59,
+      "14": 65,
+      "15": 53,
+      "16": 76,
+      "17": 78,
+      "18": 49,
+      "19": 57,
+      "20": 71,
+      "21": 46,
+      "22": 66,
+      "23": 55,
+      "24": 79,
+      "25": 62,
+      "26": 57,
+      "27": 50,
+      "28": 51,
+      "29": 62
+    },
+    "distance_par_tranche_10km_au_dela_de_30km": {
+      "30": 12244,
+      "40": 1126,
+      "50": 444,
+      "60": 11,
+      "300": 4,
+      "310": 3,
+      "340": 3,
+      "370": 2,
+      "400": 1,
+      "440": 1,
+      "450": 1,
+      "460": 1,
+      "470": 1,
+      "500": 1,
+      "510": 1
+    },
+    "effet_nettoyage_sur_la_brute": {
+      "messages": 1570915,
+      "courses_gardees": 1566127,
+      "courses_rejetees": 4788,
+      "taux_rejet_pct": 0.305,
+      "courses_corrigees": {
+        "montant_negatif": 4788,
+        "distance_absente": 0,
+        "distance_nulle": 15857,
+        "distance_excessive": 606,
+        "vitesse_impossible": 0,
+        "passagers_absent": 15603,
+        "passagers_zero": 3170
+      }
+    }
+  },
+  "zone_nettoyee": {
+    "courses": 1566127,
+    "course_id_distincts": 1566127,
+    "doublons": 0,
+    "premiere_fin": "2026-04-01 00:02:08",
+    "derniere_fin": "2026-04-23 23:59:55"
+  },
+  "bilan_volumes": {
+    "zone_brute": 1570915,
+    "zone_nettoyee": 1566127,
+    "rejetees": 4788,
+    "taux_rejet_pct": 0.305,
+    "ecart_avec_nettoyage_en_lots": 0
+  },
+  "requete1_top10_zones": [
+    {
+      "secteur": "Ottawa-Centre",
+      "zone": "Centre-ville",
+      "nb_courses": 164668,
+      "revenu_total": 3340692.0,
+      "pourboire_moy": 2.39
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "zone": "Gare d'Ottawa",
+      "nb_courses": 124473,
+      "revenu_total": 2616205.0,
+      "pourboire_moy": 2.47
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "zone": "Marché By",
+      "nb_courses": 104794,
+      "revenu_total": 1999576.0,
+      "pourboire_moy": 2.24
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "zone": "Université d'Ottawa",
+      "nb_courses": 87114,
+      "revenu_total": 1777758.0,
+      "pourboire_moy": 2.4
+    },
+    {
+      "secteur": "Ottawa-Ouest",
+      "zone": "Barrhaven",
+      "nb_courses": 25837,
+      "revenu_total": 1532535.0,
+      "pourboire_moy": 7.17
+    },
+    {
+      "secteur": "Gatineau",
+      "zone": "Templeton",
+      "nb_courses": 37511,
+      "revenu_total": 1487381.0,
+      "pourboire_moy": 4.76
+    },
+    {
+      "secteur": "Hull",
+      "zone": "Jardins Lavigne",
+      "nb_courses": 43800,
+      "revenu_total": 1309456.0,
+      "pourboire_moy": 3.59
+    },
+    {
+      "secteur": "Hull",
+      "zone": "Vieux-Hull",
+      "nb_courses": 61572,
+      "revenu_total": 1254396.0,
+      "pourboire_moy": 2.39
+    },
+    {
+      "secteur": "Ottawa-Est",
+      "zone": "Vanier",
+      "nb_courses": 26447,
+      "revenu_total": 1247125.0,
+      "pourboire_moy": 5.71
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "zone": "Glebe",
+      "nb_courses": 64873,
+      "revenu_total": 1246090.0,
+      "pourboire_moy": 2.25
+    }
+  ],
+  "requete2_lenteur_secteur_periode": [
+    {
+      "secteur": "Aylmer",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 8024,
+      "duree_moy_min": 39.5,
+      "vitesse_moy_kmh": 19.1,
+      "pct_courses_lentes": 20.1
+    },
+    {
+      "secteur": "Aylmer",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 11370,
+      "duree_moy_min": 40.0,
+      "vitesse_moy_kmh": 18.8,
+      "pct_courses_lentes": 20.3
+    },
+    {
+      "secteur": "Aylmer",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 24500,
+      "duree_moy_min": 28.1,
+      "vitesse_moy_kmh": 26.2,
+      "pct_courses_lentes": 6.3
+    },
+    {
+      "secteur": "Aylmer",
+      "periode": "4. fin de semaine",
+      "nb_courses": 14753,
+      "duree_moy_min": 28.1,
+      "vitesse_moy_kmh": 26.1,
+      "pct_courses_lentes": 6.2
+    },
+    {
+      "secteur": "Aéroport",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 2489,
+      "duree_moy_min": 46.1,
+      "vitesse_moy_kmh": 19.5,
+      "pct_courses_lentes": 18.0
+    },
+    {
+      "secteur": "Aéroport",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 3464,
+      "duree_moy_min": 45.9,
+      "vitesse_moy_kmh": 19.2,
+      "pct_courses_lentes": 17.6
+    },
+    {
+      "secteur": "Aéroport",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 7479,
+      "duree_moy_min": 32.7,
+      "vitesse_moy_kmh": 26.8,
+      "pct_courses_lentes": 7.3
+    },
+    {
+      "secteur": "Aéroport",
+      "periode": "4. fin de semaine",
+      "nb_courses": 4505,
+      "duree_moy_min": 32.6,
+      "vitesse_moy_kmh": 26.6,
+      "pct_courses_lentes": 8.0
+    },
+    {
+      "secteur": "Buckingham-Masson",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 2560,
+      "duree_moy_min": 76.0,
+      "vitesse_moy_kmh": 19.7,
+      "pct_courses_lentes": 18.5
+    },
+    {
+      "secteur": "Buckingham-Masson",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 3644,
+      "duree_moy_min": 79.1,
+      "vitesse_moy_kmh": 19.5,
+      "pct_courses_lentes": 17.9
+    },
+    {
+      "secteur": "Buckingham-Masson",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 7772,
+      "duree_moy_min": 54.3,
+      "vitesse_moy_kmh": 27.0,
+      "pct_courses_lentes": 7.5
+    },
+    {
+      "secteur": "Buckingham-Masson",
+      "periode": "4. fin de semaine",
+      "nb_courses": 4713,
+      "duree_moy_min": 54.8,
+      "vitesse_moy_kmh": 27.3,
+      "pct_courses_lentes": 6.7
+    },
+    {
+      "secteur": "Gatineau",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 38790,
+      "duree_moy_min": 24.0,
+      "vitesse_moy_kmh": 18.2,
+      "pct_courses_lentes": 25.3
+    },
+    {
+      "secteur": "Gatineau",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 54380,
+      "duree_moy_min": 24.3,
+      "vitesse_moy_kmh": 18.1,
+      "pct_courses_lentes": 25.9
+    },
+    {
+      "secteur": "Gatineau",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 118968,
+      "duree_moy_min": 17.4,
+      "vitesse_moy_kmh": 24.7,
+      "pct_courses_lentes": 7.4
+    },
+    {
+      "secteur": "Gatineau",
+      "periode": "4. fin de semaine",
+      "nb_courses": 70812,
+      "duree_moy_min": 17.5,
+      "vitesse_moy_kmh": 24.7,
+      "pct_courses_lentes": 7.5
+    },
+    {
+      "secteur": "Hull",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 37611,
+      "duree_moy_min": 18.4,
+      "vitesse_moy_kmh": 14.7,
+      "pct_courses_lentes": 58.7
+    },
+    {
+      "secteur": "Hull",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 53122,
+      "duree_moy_min": 18.7,
+      "vitesse_moy_kmh": 14.5,
+      "pct_courses_lentes": 60.5
+    },
+    {
+      "secteur": "Hull",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 116075,
+      "duree_moy_min": 13.6,
+      "vitesse_moy_kmh": 19.7,
+      "pct_courses_lentes": 16.9
+    },
+    {
+      "secteur": "Hull",
+      "periode": "4. fin de semaine",
+      "nb_courses": 68241,
+      "duree_moy_min": 13.6,
+      "vitesse_moy_kmh": 19.7,
+      "pct_courses_lentes": 17.1
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 90791,
+      "duree_moy_min": 15.3,
+      "vitesse_moy_kmh": 14.0,
+      "pct_courses_lentes": 64.0
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 129007,
+      "duree_moy_min": 15.4,
+      "vitesse_moy_kmh": 13.9,
+      "pct_courses_lentes": 65.7
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 281548,
+      "duree_moy_min": 11.3,
+      "vitesse_moy_kmh": 18.6,
+      "pct_courses_lentes": 23.8
+    },
+    {
+      "secteur": "Ottawa-Centre",
+      "periode": "4. fin de semaine",
+      "nb_courses": 166143,
+      "duree_moy_min": 11.3,
+      "vitesse_moy_kmh": 18.6,
+      "pct_courses_lentes": 23.9
+    },
+    {
+      "secteur": "Ottawa-Est",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 14053,
+      "duree_moy_min": 31.8,
+      "vitesse_moy_kmh": 19.1,
+      "pct_courses_lentes": 19.4
+    },
+    {
+      "secteur": "Ottawa-Est",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 19894,
+      "duree_moy_min": 32.3,
+      "vitesse_moy_kmh": 18.9,
+      "pct_courses_lentes": 19.7
+    },
+    {
+      "secteur": "Ottawa-Est",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 43312,
+      "duree_moy_min": 23.2,
+      "vitesse_moy_kmh": 26.0,
+      "pct_courses_lentes": 5.4
+    },
+    {
+      "secteur": "Ottawa-Est",
+      "periode": "4. fin de semaine",
+      "nb_courses": 25725,
+      "duree_moy_min": 23.1,
+      "vitesse_moy_kmh": 26.1,
+      "pct_courses_lentes": 5.3
+    },
+    {
+      "secteur": "Ottawa-Ouest",
+      "periode": "1. pointe du matin (7 h-10 h)",
+      "nb_courses": 16347,
+      "duree_moy_min": 38.9,
+      "vitesse_moy_kmh": 19.0,
+      "pct_courses_lentes": 20.3
+    },
+    {
+      "secteur": "Ottawa-Ouest",
+      "periode": "2. pointe du soir (15 h-19 h)",
+      "nb_courses": 22831,
+      "duree_moy_min": 39.6,
+      "vitesse_moy_kmh": 18.7,
+      "pct_courses_lentes": 21.4
+    },
+    {
+      "secteur": "Ottawa-Ouest",
+      "periode": "3. semaine hors pointe",
+      "nb_courses": 54947,
+      "duree_moy_min": 28.7,
+      "vitesse_moy_kmh": 25.9,
+      "pct_courses_lentes": 7.3
+    },
+    {
+      "secteur": "Ottawa-Ouest",
+      "periode": "4. fin de semaine",
+      "nb_courses": 29550,
+      "duree_moy_min": 27.8,
+      "vitesse_moy_kmh": 26.0,
+      "pct_courses_lentes": 7.5
+    }
+  ],
+  "requete3_ponts_interprovinciaux": [
+    {
+      "trajet": "ON vers QC",
+      "moment": "hors pointe",
+      "nb_courses": 176090,
+      "distance_moy_km": 7.93,
+      "duree_moy_min": 20.2,
+      "vitesse_moy_kmh": 22.6,
+      "pct_courses_lentes": 9.8
+    },
+    {
+      "trajet": "ON vers QC",
+      "moment": "pointe",
+      "nb_courses": 85992,
+      "distance_moy_km": 7.85,
+      "duree_moy_min": 27.8,
+      "vitesse_moy_kmh": 16.5,
+      "pct_courses_lentes": 43.4
+    },
+    {
+      "trajet": "QC vers ON",
+      "moment": "hors pointe",
+      "nb_courses": 211912,
+      "distance_moy_km": 8.3,
+      "duree_moy_min": 20.4,
+      "vitesse_moy_kmh": 23.5,
+      "pct_courses_lentes": 8.2
+    },
+    {
+      "trajet": "QC vers ON",
+      "moment": "pointe",
+      "nb_courses": 104690,
+      "distance_moy_km": 8.31,
+      "duree_moy_min": 28.4,
+      "vitesse_moy_kmh": 17.1,
+      "pct_courses_lentes": 38.0
+    },
+    {
+      "trajet": "intra-ON",
+      "moment": "hors pointe",
+      "nb_courses": 433405,
+      "distance_moy_km": 4.96,
+      "duree_moy_min": 13.5,
+      "vitesse_moy_kmh": 19.8,
+      "pct_courses_lentes": 23.0
+    },
+    {
+      "trajet": "intra-ON",
+      "moment": "pointe",
+      "nb_courses": 211110,
+      "distance_moy_km": 4.89,
+      "duree_moy_min": 18.2,
+      "vitesse_moy_kmh": 14.8,
+      "pct_courses_lentes": 57.1
+    },
+    {
+      "trajet": "intra-QC",
+      "moment": "hors pointe",
+      "nb_courses": 211417,
+      "distance_moy_km": 6.02,
+      "duree_moy_min": 15.3,
+      "vitesse_moy_kmh": 22.0,
+      "pct_courses_lentes": 14.7
+    },
+    {
+      "trajet": "intra-QC",
+      "moment": "pointe",
+      "nb_courses": 103531,
+      "distance_moy_km": 6.03,
+      "duree_moy_min": 21.1,
+      "vitesse_moy_kmh": 16.3,
+      "pct_courses_lentes": 41.5
+    }
+  ]
+}
