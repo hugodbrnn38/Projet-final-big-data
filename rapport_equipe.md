@@ -11,16 +11,82 @@
 | Section | Responsable | Pages visées | État |
 | --- | --- | ---: | --- |
 | 1. Introduction | à attribuer | 1 | à rédiger |
-| 2. Architecture | P1 | 2 | à rédiger |
-| 3. Ingestion et stockage | P1 | 1,5 | à rédiger |
+| 2. Architecture | P1 | 2 | rédigée |
+| 3. Ingestion et stockage | P1 | 1,5 | rédigée |
 | **4. Qualité des données** | **P2** | **1,25** | **rédigée** |
-| 5. Traitement en continu | P1 / P3 | 2 | à rédiger |
+| 5. Traitement en continu | P1 / P3 | 2 | M6 rédigé ; intégration du modèle à compléter |
 | **6. Analyses en lots** | **P2** | **1,75** | **rédigée** |
 | 7. Modèle de prédiction | P4 | 1,5 | rédigée |
 | 8. Évaluation du pipeline | P3 / P5 | 2 | à rédiger |
 | 9. Tableau de bord | P5 | 1,5 | à rédiger |
 | 10. Discussion et conclusion | tous | 1 | à rédiger |
 | Annexes | tous | hors limite | en cours |
+
+---
+
+## 2. Architecture
+
+La plateforme traite les courses de VTC de Gatineau–Ottawa selon deux usages. En continu, elle suit l’activité et la qualité du service à mesure que les courses se terminent. En lots, elle exploite l’historique pour analyser les déplacements et entraîner le modèle du mandat M6, qui prédit si une course sera lente. Docker Compose réunit les services et leurs configurations pour que les membres de l’équipe puissent recréer l’environnement sur leur machine.
+
+```mermaid
+flowchart LR
+    A["Fichier des courses"] --> B["Producteur Python"]
+    B --> K["Kafka · topic courses"]
+    K --> R["Spark · archivage"]
+    R --> X["HDFS · zone brute"]
+    R --> Y["HDFS · zone nettoyée"]
+    X --> Q["Diagnostic des anomalies"]
+    Y --> S["Analyses Spark SQL"]
+    Y --> M["Entraînement MLlib"]
+    K --> F["Spark · indicateurs M6"]
+    M -.->|Modèle retenu · TODO 3| F
+    F --> D["MongoDB · agrégats"]
+    D --> T["Tableau de bord Streamlit"]
+```
+
+*Figure 2.1 — Trajet des courses depuis le fichier source jusqu’au stockage historique et au tableau de bord. Le lien en pointillé représente l’intégration du modèle, confiée à P3.*
+
+Kafka découple le producteur des traitements Spark. L’archivage conserve à la fois les messages d’origine pour l’analyse des anomalies et les courses nettoyées pour Spark SQL et MLlib. La voie en continu applique les mêmes règles de nettoyage avant de calculer les agrégats. MongoDB sert de vue de consultation pour Streamlit, qui peut ainsi lire les indicateurs sans relancer une analyse sur l’historique.
+
+Le projet présente une organisation de type **Lambda**, avec une voie en continu pour la consultation et une voie en lots pour les analyses et l’apprentissage. Le rejeu de Kafka reprend un principe de **Kappa**. Quand les règles de nettoyage changent, la zone nettoyée peut être reconstruite à partir des mêmes messages. La section 4 décrit le rejeu effectué avec les règles de l’équipe.
+
+---
+
+## 3. Ingestion et stockage
+
+### 3.1 Chargement de l’historique
+
+Le producteur Python lit le fichier fourni et publie une course par message JSON dans le topic `courses`. Le chargement historique retient les courses dont l’heure de fin est comprise entre le 1er avril 2026 inclus et le 24 avril exclu. Sur les 2 060 876 lignes du fichier vérifié, le producteur a publié **1 570 915 messages** en **30,3 s**. Son journal annonce un débit de **51 881 messages/s**, qui mesure la publication vers Kafka. L’archivage Spark se poursuit après la fin de la publication.
+
+Lors du premier démarrage, Spark a tenté de lire `courses` avant sa création et a renvoyé `UnknownTopicOrPartitionException`. La procédure crée désormais le topic avant de démarrer l’archivage. Le script `pipeline.ps1` sépare l’initialisation des services, le chargement historique et le rejeu de démonstration. Pour l’historique, il vérifie que le topic est vide avant d’exécuter le producteur, afin d’éviter une republication accidentelle sur un environnement déjà utilisé.
+
+### 3.2 Clé Kafka et répartition mesurée
+
+Le topic comporte six partitions. La clé `zone_depart` permet de regrouper les courses d’une même zone de départ dans une même partition. Le regroupement donne un ordre au sein de la partition selon la publication. L’heure de fin reste la référence du calcul des fenêtres, notamment lorsque des courses arrivent en retard.
+
+*Tableau 3.1 — Messages archivés par partition Kafka pour l’historique du 1er au 23 avril.*
+
+| Partition | Messages | Part du total |
+| ---: | ---: | ---: |
+| 0 | 159 996 | 10,2 % |
+| 1 | 527 852 | 33,6 % |
+| 2 | 183 478 | 11,7 % |
+| 3 | 286 922 | 18,3 % |
+| 4 | 231 103 | 14,7 % |
+| 5 | 181 564 | 11,6 % |
+| **Total** | **1 570 915** | **100 %** |
+
+Les parts individuelles sont arrondies. Avec une distribution uniforme, chaque partition recevrait environ 16,7 % des messages. La partition 1 en reçoit 33,6 %, environ 3,3 fois le volume de la partition 0. Ce résultat met en évidence le compromis de la clé choisie. Elle regroupe les courses par zone, mais une partition plus chargée peut limiter le parallélisme effectif. Le comptage a été réalisé dans HDFS à partir de la colonne `partition` conservée dans la zone brute.
+
+### 3.3 Organisation de HDFS
+
+La zone `/projet/brute` conserve le JSON reçu, la clé Kafka, le numéro de partition, l’offset et l’horodatage Kafka. Les fichiers sont organisés par date de réception, qui correspond au jour de publication pendant le rejeu. La zone `/projet/nettoyee` contient les colonnes typées après application des règles de qualité. Ses fichiers sont organisés par date de fin de course pour les analyses par période. Chaque requête d’archivage possède un checkpoint distinct. Le rejeu du nettoyé décrit en section 4 conserve ainsi le checkpoint de la zone brute.
+
+Le comptage PySpark a retrouvé **1 570 915 lignes** dans la zone brute, soit le même nombre que dans le journal du producteur. Le résultat `zone_brute_messages` dans `resultats/analyse_lots.json` confirme ce total.
+
+### 3.4 Documents MongoDB et écritures idempotentes
+
+La collection `indicateurs_15min` contient un document par début de fenêtre. La collection `indicateur_mandat` contient un document par couple début de fenêtre et secteur. Spark génère un identifiant `_id` à partir de ces champs et utilise une mise à jour avec insertion si le document n’existe pas (*upsert*). Si un micro-lot est retraité, le même agrégat cible le même document. Cette propriété évite la duplication des documents d’agrégats lors d’une réécriture. Deux événements identiques publiés dans Kafka peuvent toutefois contribuer deux fois au calcul, comme expliqué en section 4.
 
 ---
 
@@ -69,6 +135,28 @@ La zone nettoyée a été reconstruite en rejouant Kafka, après avoir effacé l
 *Figure 4.2 – Plan d'un micro-lot de la zone nettoyée : le filtre applique les rejets, la projection les corrections.*
 
 **Limites.** Les seuils, fixés sur avril 2026, rejetteraient à tort de vraies courses de plus de 4 h (pont fermé, tempête). Et un doublon publié pendant la démonstration serait compté deux fois dans MongoDB, puisque la déduplication n'est faite qu'en lots ; `dropDuplicatesWithinWatermark` le traiterait en continu, au prix d'un état supplémentaire.
+
+---
+
+## 5. Traitement en continu
+
+### 5.1 Indicateurs de l’activité et du mandat M6
+
+Le programme `03_flux_indicateurs.py` lit les courses dans Kafka, les décode et applique le nettoyage commun. Les deux requêtes utilisent des fenêtres fixes de **15 minutes** définies par l’heure de fin de course (`fin`). Ce choix attribue l’événement à la période où la course s’est terminée, même si le producteur l’envoie plus tard. La fenêtre de 15 minutes permet de suivre les changements de rythme à l’intérieur d’une heure tout en regroupant plusieurs courses pour le calcul des moyennes.
+
+La requête globale calcule le nombre de courses, le revenu total, la distance moyenne et la durée moyenne. L’indicateur M6 ajoute un niveau géographique. Une jointure gauche en diffusion associe le flux à la petite table statique `zones.csv` sur `zone_depart`. Le secteur de prise en charge indique où commence le service observé. Les courses dont la zone ne correspond à aucune entrée sont conservées sous `Inconnu`.
+
+### 5.2 Calcul de l’indicateur de qualité de service
+
+Pour chaque secteur et fenêtre, M6 publie le nombre de courses, la durée moyenne, la vitesse moyenne et la part des courses lentes. La vitesse individuelle s’obtient en divisant la distance parcourue en kilomètres par la durée en heures. Une course est classée lente si sa vitesse est **strictement inférieure à 15 km/h**. Une course qui atteint exactement 15 km/h est classée dans l’autre catégorie.
+
+La durée moyenne utilise les durées strictement positives. La vitesse exige en plus une distance connue, finie et non négative après nettoyage. Le dénominateur de la part de courses lentes est le nombre de vitesses calculables. Par exemple, lorsqu’une distance est neutralisée par la règle R5, la course contribue encore au volume et, si sa durée est valide, à la durée moyenne. Elle sort du calcul de la vitesse et du pourcentage de courses lentes. Quand une fenêtre ne contient aucune vitesse calculable, ce pourcentage est enregistré comme valeur manquante (`null`). Les champs `nb_vitesses_valides` et `nb_courses_lentes` permettent de lire le pourcentage avec les effectifs qui le composent.
+
+### 5.3 Gestion des retards et publication
+
+Le watermark est appliqué à `fin` et réglable avec `--watermark`. La configuration initiale de **20 minutes** sert de point de départ pour conserver une marge face aux retards tout en bornant l’état conservé par Spark. L’expérience M6 de la section 8 doit comparer cette configuration à une autre sur un rejeu comparable, à partir des événements écartés et des effets sur les résultats.
+
+Les agrégats sont publiés en mode `update`. Lorsqu’un micro-lot modifie une fenêtre, Spark envoie les nouvelles valeurs à MongoDB avec la clé décrite en section 3. Le déclenchement configuré toutes les cinq secondes permet de publier les changements régulièrement. Les checkpoints HDFS conservent la progression et l’état de chaque requête. Un nom d’exécution distinct permet de comparer plusieurs watermarks avec leurs propres checkpoints et collections MongoDB. La validation du flux complet avec le modèle retenu relève du TODO 3.
 
 ---
 
@@ -179,7 +267,7 @@ return agregat_qualite_classification(courses, modele, args.watermark)
 
 ---
 
-## Annexes (contribution de P2)
+## Annexes
 
 ### A. Répartition du travail — P2 : Qualité des données et analyses SQL
 
@@ -241,3 +329,21 @@ SELECT trajet, moment, COUNT(*) AS nb_courses, ROUND(AVG(distance_km), 2) AS dis
        ROUND(100 * AVG(CAST(vitesse_kmh < 15 AS DOUBLE)), 1) AS pct_courses_lentes
 FROM typees GROUP BY trajet, moment ORDER BY trajet, moment
 ```
+
+### D. Contribution de P1 et données de l’essai d’ingestion
+
+P1 a mis en service l’ingestion et l’archivage, chargé l’historique, vérifié son volume dans HDFS et mesuré la distribution Kafka. La contribution comprend aussi le script `pipeline.ps1`, le calcul de l’indicateur M6 (TODO 2) et sa documentation pour les personnes chargées de l’intégration et du tableau de bord.
+
+Le journal du producteur a indiqué `Terminé : 1 570 915 messages en 30.3 s (51 881 messages/s).` Le tableau 3.1 reprend le regroupement obtenu dans la console PySpark après la fin de l’archivage. Les commandes de lecture et de comptage sont les suivantes.
+
+```python
+brut = spark.read.json("hdfs://namenode:9000/projet/brute")
+print(brut.count())
+brut.groupBy("partition").count().orderBy("partition").show()
+```
+
+### E. Déclaration d’usage de l’IA générative (partie de P1)
+
+| Outil | Parties concernées | Vérification |
+| --- | --- | --- |
+| Codex (OpenAI) | Assistance au développement du script PowerShell et de l’indicateur M6, aide au diagnostic du démarrage et à la rédaction des sections 2, 3 et 5 | Chargement historique exécuté par P1, volume et répartition contrôlés dans la console PySpark. Script contrôlé par simulations et syntaxe Python validée. La validation de l’écriture de l’indicateur M6 de Spark à MongoDB reste à consigner. |
