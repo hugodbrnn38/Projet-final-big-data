@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.OneHotEncoderModel","timestamp":1796139872943,"sparkVersion":"4.2.1","uid":"OneHotEncoder_7fc6443107c4","paramMap":{"handleInvalid":"keep","inputCols":["zone_depart","zone_arrivee"],"outputCols":["zone_depart_oh","zone_arrivee_oh"]},"defaultParamMap":{"dropLast":true,"handleInvalid":"error","outputCol":"OneHotEncoder_7fc6443107c4__output"}}
