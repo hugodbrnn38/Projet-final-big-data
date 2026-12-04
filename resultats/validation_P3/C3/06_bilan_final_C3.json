@@ -1,0 +1,19 @@
+﻿{
+    "Mandat":  "M6",
+    "Date_validation":  "2026-12-03 20:56:42",
+    "Courses_brutes":  1000,
+    "Courses_nettoyees":  996,
+    "Zones":  49,
+    "Secteurs":  10,
+    "Fenetres":  5,
+    "Vitesses_valides":  988,
+    "Courses_lentes":  107,
+    "Documents_HDFS":  39,
+    "Documents_Elastic":  39,
+    "Documents_non_conformes":  0,
+    "Comparaisons":  351,
+    "Comparaisons_conformes":  351,
+    "Comparaisons_non_conformes":  0,
+    "Taux_conformite_pct":  100,
+    "Ecart_numerique_maximal":  0
+}

@@ -6,6 +6,10 @@ Ce module est importé par les programmes 02 à 06. Une règle écrite ici
   TODO 1 (fonction nettoyer, conditions anomalies) : complété par P2.
   Le reste est FOURNI.
 """
+import os
+import json
+import hashlib
+
 from pyspark.sql import functions as F
 from pyspark.sql.types import (BooleanType, DoubleType, IntegerType, LongType,
                                StringType, StructField, StructType, TimestampType)
@@ -30,8 +34,7 @@ ZONE_NETTOYEE = f"{HDFS}/nettoyee"           # courses valides, JSON partitionn�
 MODELE = f"{HDFS}/modeles/{MANDAT}"          # modèle MLlib entraîné (étape 05)
 CHECKPOINTS = f"{HDFS}/checkpoints"          # un sous-dossier par requête en continu
 ZONES_CSV = "file:///projet/data/zones.csv"   # disque du conteneur (fs.defaultFS = HDFS)
-MONGO_URI = "mongodb://inf6303:inf6303@mongo:27017/?authSource=admin"
-MONGO_BASE = "projet"
+ELASTICSEARCH_URL = os.getenv("ELASTICSEARCH_URL", "http://elasticsearch:9200")
 RESULTATS = "/projet/resultats"
 
 # ---------------------------------------------------------------------------
@@ -291,42 +294,49 @@ def lire_zones(spark):
 
 
 # ---------------------------------------------------------------------------
-# Écriture dans MongoDB (vue de service) avec foreachBatch
+# Écriture dans Elasticsearch (vue de service) avec foreachBatch
 # ---------------------------------------------------------------------------
 _client = None
 
 
-def _mongo():
+def client_elastic():
     global _client
     if _client is None:
-        from pymongo import MongoClient
-        _client = MongoClient(MONGO_URI)
-    return _client[MONGO_BASE]
+        from elasticsearch import Elasticsearch
+        _client = Elasticsearch(ELASTICSEARCH_URL, request_timeout=60)
+    return _client
 
 
-def ecrire_mongo(collection, colonnes_cle):
-    """Fabrique une fonction pour foreachBatch.
+def identifiant_document(document, colonnes_cle):
+    """Clé stable, sans ambiguïté de séparateur et indépendante du micro-lot."""
+    valeurs = [document[c] for c in colonnes_cle]
+    return hashlib.sha256(json.dumps(valeurs, ensure_ascii=False,
+                                    separators=(",", ":")).encode("utf-8")).hexdigest()
 
-    Chaque ligne du micro-lot devient un document MongoDB dont l'identifiant _id est
-    construit à partir de colonnes_cle (par exemple le début de fenêtre et la zone).
-    L'écriture est une mise à jour avec upsert : si Spark rejoue un micro-lot après
-    une panne, le document est REMPLACÉ, jamais compté deux fois (idempotence).
-    """
+
+def ecrire_elastic(index, colonnes_cle):
+    """Remplace les documents agrégés par clé métier ; les erreurs remontent à Spark."""
     def ecrire(lot, id_lot):
-        from pymongo import UpdateOne
-        lignes = lot.collect()                      # résultats agrégés : peu de lignes
-        if not lignes:
-            return
-        operations = []
-        for ligne in lignes:
-            doc = ligne.asDict()
-            doc["_id"] = "|".join(str(doc[c]) for c in colonnes_cle)
-            doc["id_lot"] = id_lot
-            operations.append(UpdateOne({"_id": doc["_id"]}, {"$set": doc}, upsert=True))
-        _mongo()[collection].bulk_write(operations, ordered=False)
+        from elasticsearch import helpers
+        # Spark sérialise les timestamps en UTC, sans ambiguïté liée au fuseau Python.
+        lignes = lot.select(F.to_json(F.struct(*lot.columns), {
+            "timeZone": "UTC", "ignoreNullFields": "false"
+        }).alias("document"))
+
+        def actions():
+            for ligne in lignes.toLocalIterator():
+                doc = json.loads(ligne.document)
+                doc["id_lot"] = int(id_lot)
+                yield {"_op_type": "index", "_index": index,
+                       "_id": identifiant_document(doc, colonnes_cle), "_source": doc}
+
+        helpers.bulk(client_elastic(), actions(), raise_on_error=True,
+                     raise_on_exception=True, max_retries=3)
     return ecrire
 
 
-def ajouter_document(collection, document):
-    """Ajoute un document isolé (mesures de latence, résultats)."""
-    _mongo()[collection].insert_one(document)
+def ajouter_document(index, document, colonnes_cle):
+    """Indexe une mesure avec une clé stable (latence ou progression)."""
+    client_elastic().index(index=index,
+                           id=identifiant_document(document, colonnes_cle),
+                           document=document)

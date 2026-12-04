@@ -1,0 +1,209 @@
+﻿[
+    {
+        "ts":  "2026-12-04T02:12:40.000Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  1,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  5,
+        "lignes_par_seconde":  2.1
+    },
+    {
+        "ts":  "2026-12-04T02:12:56.062Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  2,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  23,
+        "lignes_par_seconde":  58.5
+    },
+    {
+        "ts":  "2026-12-04T02:13:04.971Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  3,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  30,
+        "lignes_par_seconde":  83.3
+    },
+    {
+        "ts":  "2026-12-04T02:13:09.381Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  4,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  28,
+        "lignes_par_seconde":  38.1
+    },
+    {
+        "ts":  "2026-12-04T02:13:14.189Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  5,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  25,
+        "lignes_par_seconde":  26.5
+    },
+    {
+        "ts":  "2026-12-04T02:13:20.262Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  6,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  33,
+        "lignes_par_seconde":  43.7
+    },
+    {
+        "ts":  "2026-12-04T02:13:25.047Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  7,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  29,
+        "lignes_par_seconde":  26.1
+    },
+    {
+        "ts":  "2026-12-04T02:13:30.343Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  8,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  26,
+        "lignes_par_seconde":  34.6
+    },
+    {
+        "ts":  "2026-12-04T02:13:35.000Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  9,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  23,
+        "lignes_par_seconde":  29.8
+    },
+    {
+        "ts":  "2026-12-04T02:13:40.001Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  10,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  28,
+        "lignes_par_seconde":  16.2
+    },
+    {
+        "ts":  "2026-12-04T02:13:47.166Z",
+        "requete":  "indicateur_mandat",
+        "watermark":  "20 minutes",
+        "id_lot":  11,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  18,
+        "lignes_par_seconde":  1.2
+    },
+    {
+        "ts":  "2026-12-04T02:12:40.000Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  1,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  1,
+        "lignes_par_seconde":  2.1
+    },
+    {
+        "ts":  "2026-12-04T02:12:55.835Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  2,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  64.8
+    },
+    {
+        "ts":  "2026-12-04T02:13:03.807Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  3,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  72.6
+    },
+    {
+        "ts":  "2026-12-04T02:13:08.218Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  4,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  34.7
+    },
+    {
+        "ts":  "2026-12-04T02:13:13.814Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  5,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  39.9
+    },
+    {
+        "ts":  "2026-12-04T02:13:18.528Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  6,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  32.5
+    },
+    {
+        "ts":  "2026-12-04T02:13:23.461Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  7,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  39.4
+    },
+    {
+        "ts":  "2026-12-04T02:13:27.372Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  8,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  27.3
+    },
+    {
+        "ts":  "2026-12-04T02:13:31.480Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  9,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  20.7
+    },
+    {
+        "ts":  "2026-12-04T02:13:36.307Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  10,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  39.4
+    },
+    {
+        "ts":  "2026-12-04T02:13:40.001Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  11,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  3,
+        "lignes_par_seconde":  11.5
+    },
+    {
+        "ts":  "2026-12-04T02:13:46.481Z",
+        "requete":  "indicateurs",
+        "watermark":  "20 minutes",
+        "id_lot":  12,
+        "rejetees_par_watermark_dernier_lot":  0,
+        "lignes_en_etat":  2,
+        "lignes_par_seconde":  1.3
+    }
+]

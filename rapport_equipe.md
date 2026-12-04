@@ -158,6 +158,29 @@ Le watermark est appliqué à `fin` et réglable avec `--watermark`. La configur
 
 Les agrégats sont publiés en mode `update`. Lorsqu’un micro-lot modifie une fenêtre, Spark envoie les nouvelles valeurs à MongoDB avec la clé décrite en section 3. Le déclenchement configuré toutes les cinq secondes permet de publier les changements régulièrement. Les checkpoints HDFS conservent la progression et l’état de chaque requête. Un nom d’exécution distinct permet de comparer plusieurs watermarks avec leurs propres checkpoints et collections MongoDB. La validation du flux complet avec le modèle retenu relève du TODO 3.
 
+### 5.4 Intégration du modèle au flux (P3 — TODO 3)
+
+Le modèle retenu par P4 (section 7) a été chargé depuis `hdfs://namenode:9000/projet/modeles/M6`. Le `PipelineModel` comprend un `OneHotEncoderModel`, un `VectorAssembler` et un `DecisionTreeClassificationModel` de profondeur 8, comportant 93 nœuds et utilisant 104 caractéristiques. Le programme 03, lancé avec `--modele`, applique la fonction `agregat_qualite_classification` au flux nettoyé. Les courses sans vitesse exploitable sont exclues de l'évaluation. La requête agrège la cible réelle, la prédiction et leur concordance par fenêtre de 15 minutes.
+
+### 5.5 Migration de la couche de consultation (P3)
+
+Dans l'environnement de validation P3, Elasticsearch 8.17.4 et Kibana remplacent respectivement MongoDB et Streamlit, décrits dans les sections précédentes. Kafka, Spark et HDFS conservent leurs rôles. Le script `07_initialiser_elastic.py` initialise les indices et leurs mappings ; `commun.py` centralise les écritures, et `03_flux_indicateurs.py` publie les agrégats en mode `update` avec `foreachBatch`. Les identifiants déterministes, calculés à partir des clés métier, limitent les duplications de documents lors des réécritures. Chaque requête conserve son checkpoint HDFS.
+
+```mermaid
+flowchart LR
+    P[Producteur Python] --> K[Kafka]
+    K --> A[Spark archivage]
+    A --> H[HDFS]
+    K --> S[Spark indicateurs M6]
+    H -. Modèle MLlib .-> S
+    S --> E[Elasticsearch]
+    E --> B[Kibana]
+```
+
+*Figure 5.1 — Architecture utilisée pour la validation P3 après migration.*
+
+Les cinq indices sont `indicateurs_15min`, `indicateur_mandat`, `erreur_modele`, `latence` et `progression`. Les essais de watermark utilisent des indices suffixés et des checkpoints distincts, sans modifier les résultats du pipeline principal. Les descriptions antérieures de MongoDB et Streamlit sont conservées pour documenter l'architecture initiale ; la conformité de cette substitution aux modalités de remise doit être confirmée par l'équipe.
+
 ---
 
 ## 6. Analyses en lots
@@ -267,6 +290,81 @@ return agregat_qualite_classification(courses, modele, args.watermark)
 
 ---
 
+## 8. Évaluation du pipeline — contribution P3
+
+### 8.1 Validation des indicateurs métier (TODO 2)
+
+Un essai historique limité à 1 000 messages du 1er avril 2026 a été exécuté avec six partitions Kafka, la clé `zone_depart` et la graine 6303. Cet échantillon est distinct du chargement historique complet présenté aux sections 3 et 4. Les quatre rejets correspondent à des durées négatives ; huit distances invalides ont été neutralisées sans supprimer les courses.
+
+|Mesure|Résultat|
+|-|-:|
+|Messages produits et archivés|1 000|
+|Courses nettoyées et distinctes|996|
+|Taux de rejet|0,40 %|
+|Vitesses valides / invalides|988 / 8|
+|Courses lentes|107|
+|Part des courses lentes parmi les vitesses valides|10,83 %|
+|Fenêtres / secteurs représentés|5 / 10|
+|Agrégats M6|39|
+
+Les indicateurs ont été recalculés indépendamment en PowerShell à partir de la zone nettoyée HDFS et des 49 zones du référentiel `zones.csv`. Les fenêtres sont alignées sur l'heure de fin en UTC. Les neuf champs comparés sont `debut`, `fin_fenetre`, `secteur`, `nb_courses`, `nb_vitesses_valides`, `nb_courses_lentes`, `duree_moy_min`, `vitesse_moy_kmh` et `pct_courses_lentes`.
+
+|Contrôle|Résultat|
+|-|-:|
+|Documents conformes|39 / 39|
+|Comparaisons conformes|351 / 351|
+|Divergences|0|
+|Écart numérique maximal|0|
+|Doublons de clés métier|0|
+|Taux de conformité|100 %|
+
+Cette concordance valide les agrégations M6 sur l'échantillon testé. Les résultats détaillés figurent dans `resultats/validation_P3/C3/`.
+
+### 8.2 Évaluation du modèle en continu (TODO 3)
+
+|Début de fenêtre (UTC)|Courses évaluées|Exactitude|
+|-|-:|-:|
+|04:00|88|90,91 %|
+|04:15|260|92,31 %|
+|04:30|300|92,67 %|
+|04:45|325|92,62 %|
+|05:00|15|86,67 %|
+|**Total**|**988**|**92,31 % (pondérée)**|
+
+La référence majoritaire, prédisant systématiquement une course non lente, atteint 89,17 % sur cet échantillon. L'essai confirme le fonctionnement du modèle dans le flux, mais ne remplace pas le test temporel de P4 (section 7) : les courses du 1er avril appartiennent à la période d'entraînement.
+
+### 8.3 Expérimentation comparative des watermarks
+
+Deux exécutions indépendantes, `essai_wm5` et `essai_wm20`, ont consommé simultanément le même rejeu de 2 000 messages. Les paramètres communs sont : six partitions, clé `zone_depart`, accélération 120, retard configuré à 20 %, retard maximal de 30 minutes et graine 6303. Le producteur a publié les messages en 64,3 secondes. Le pourcentage configuré ne constitue pas une mesure du retard effectivement injecté dans les 2 000 messages.
+
+|Mesure observée|5 min|20 min|
+|-|-:|-:|
+|Rejets watermark — indicateurs généraux|5|0|
+|Rejets watermark — indicateur M6|11|0|
+|Maximum de lignes en état — M6|24|33|
+
+Le watermark de 20 minutes est retenu : il réduit les rejets observés au prix d'un état plus important. Les rejets des requêtes ne doivent pas être additionnés comme s'il s'agissait de courses distinctes. Les résultats sont consignés dans `resultats/validation_P3/C5/`. Cette comparaison reste limitée au rejeu et aux micro-lots observés ; elle ne garantit pas l'absence de rejets pour d'autres flux.
+
+### 8.4 Contrôle de bout en bout et limites
+
+Le script `06_controle_pipeline.py`, adapté à Elasticsearch, a été exécuté pour l'exécution `principal` depuis le 1er avril 2026. Le résultat est conservé dans `resultats/controle.json`.
+
+|Mesure|Résultat|
+|-|-:|
+|Messages présents dans Kafka (tous essais)|3 000|
+|Zone brute HDFS|1 000|
+|Zone nettoyée HDFS|996|
+|Documents indicateurs généraux / M6|5 / 39|
+|Documents qualité du modèle|5|
+|Documents latence / progression|1 / 3|
+|Écart entre volume nettoyé et agrégats principaux|0|
+|Latence médiane observée|12,299 s|
+|Latence P95 observée|12,313 s|
+
+Les 2 000 messages supplémentaires de Kafka correspondent aux essais de watermark réalisés sans réactiver l'archivage HDFS. Ils ne font pas partie du périmètre du contrôle principal. La latence provient d'un seul micro-lot et ne représente pas une garantie de performance. La persistance des données après redémarrage des services a été constatée ; une reprise automatique complète après interruption brutale reste à démontrer. Les essais P3 ne constituent pas un test de charge sur l'historique complet. Les résultats confirment néanmoins la cohérence fonctionnelle du pipeline principal sur le périmètre testé et permettent à P5 d'exploiter les indices Elasticsearch.
+
+---
+
 ## Annexes
 
 ### A. Répartition du travail — P2 : Qualité des données et analyses SQL
@@ -347,3 +445,32 @@ brut.groupBy("partition").count().orderBy("partition").show()
 | Outil | Parties concernées | Vérification |
 | --- | --- | --- |
 | Codex (OpenAI) | Assistance au développement du script PowerShell et de l’indicateur M6, aide au diagnostic du démarrage et à la rédaction des sections 2, 3 et 5 | Chargement historique exécuté par P1, volume et répartition contrôlés dans la console PySpark. Script contrôlé par simulations et syntaxe Python validée. La validation de l’écriture de l’indicateur M6 de Spark à MongoDB reste à consigner. |
+
+### F. Contribution de P3 — livrables et reproductibilité
+
+P3 a assuré l'intégration du modèle au flux, la migration de la couche de consultation, la validation indépendante des indicateurs M6, la comparaison des watermarks et le contrôle final. Les fichiers de référence sont `src/03_flux_indicateurs.py`, `src/commun.py`, `src/06_controle_pipeline.py`, `src/07_initialiser_elastic.py`, `src/test_modele_p3.py`, `VALIDATION_Migration.md`, `README_Pour_P5.md` et les résultats de validation précités.
+
+Commandes principales de reproduction (dans un environnement préparé, avec le topic créé et le modèle disponible dans HDFS) :
+
+```powershell
+docker compose exec spark spark-submit 02_flux_archivage.py
+docker compose exec spark spark-submit 03_flux_indicateurs.py --modele
+# Dans un autre terminal, après démarrage des consommateurs :
+docker compose exec outils python 01_producteur.py --mode historique --du 2026-04-01 --au 2026-04-02 --topic courses --partitions 6 --cle zone_depart --max 1000 --graine 6303
+# Après stabilisation :
+docker compose exec spark spark-submit 06_controle_pipeline.py --depuis 2026-04-01 --nom principal
+```
+
+Les deux essais de watermark doivent être lancés dans des terminaux distincts, avant le producteur de démonstration, sur des noms d'exécution et checkpoints neufs :
+
+```powershell
+docker compose exec spark spark-submit 03_flux_indicateurs.py --depart latest --watermark "5 minutes" --nom essai_wm5
+docker compose exec spark spark-submit 03_flux_indicateurs.py --depart latest --watermark "20 minutes" --nom essai_wm20
+docker compose exec outils python 01_producteur.py --mode demo --du 2026-04-01 --au 2026-04-02 --topic courses --partitions 6 --cle zone_depart --acceleration 120 --retard-pct 20 --retard-max 30 --max 2000 --graine 6303
+```
+
+### G. Déclaration d'usage de l'IA générative (partie de P3)
+
+|Outil|Parties concernées|Vérification|
+|-|-|-|
+|ChatGPT (OpenAI)|Assistance à l'intégration, commandes PowerShell, diagnostic et validation  de la contribution P3|Exécutions réalisées par P3 dans Docker ; résultats contrôlés à partir des sorties PowerShell, des données HDFS et des documents Elasticsearch.|
