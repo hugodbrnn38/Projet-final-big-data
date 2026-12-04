@@ -81,5 +81,5 @@ L'export inclut les data views, les visualisations Lens et les tableaux de bord,
 
 - **Fuseau :** `dateFormat:tz = America/Toronto`. Les données de démo sont stockées en UTC avec un fuseau explicite (`+00:00`). À revérifier quand `03` écrira dans Elasticsearch : si les dates arrivent sans fuseau, il faut corriger l'écriture dans `03`, pas l'affichage de Kibana.
 - **Secteurs :** la démo ne contient que « Secteur fictif A/B ». Ne fixer ni filtre ni couleur sur ces valeurs : les données réelles utilisent les secteurs de `data/zones.csv`.
-- **Index d'essai `_wmX` :** ils sont créés automatiquement par Elasticsearch à la première écriture de `03`, avec un mapping dynamique, car `07_initialiser_elastic.py` ne les crée pas. Vérifier leurs types (`GET /<index>/_mapping`) avant de basculer.
+- **Index d'essai `_<nom>` :** `03` les crée au démarrage, avant toute écriture, en appelant `initialiser()` de `07_initialiser_elastic.py` avec le suffixe `_<nom>`. Ils ont donc le même mapping strict (`dynamic: strict`) que les index réels et `_demo_p5`. Les cinq index sont créés, y compris `erreur_modele_<nom>` sans `--modele` (il reste alors vide). Le nom accepté par `03 --nom` et par `-Suffixe` est `[a-z0-9][a-z0-9_-]*`.
 - **Données fictives :** les index `_demo_p5` ne contiennent pas de mesures. Aucune capture faite sur la démo ne doit servir de résultat dans le rapport.

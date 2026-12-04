@@ -32,7 +32,7 @@ param(
     [ValidateSet('demo', 'reel')]
     [string]$Source = 'demo',
 
-    [ValidatePattern('^[a-z0-9_]*$')]
+    [ValidatePattern('^([a-z0-9][a-z0-9_-]*)?$')]
     [string]$Suffixe = '',
 
     [switch]$IgnorerAbsents,
