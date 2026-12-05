@@ -292,7 +292,7 @@ return agregat_qualite_classification(courses, modele, args.watermark)
 
 ## 8. Évaluation du pipeline
 
-Les sous-sections 8.1 à 8.4 sont la contribution de P3 ; les sous-sections 8.5 à 8.8 sont celle de P5.
+Les sous-sections 8.1 à 8.4 sont la contribution de P3 ; les sous-sections 8.5 à 8.8 sont celle de Sabra El Hajjaji.
 
 ### 8.1 Validation des indicateurs métier (TODO 2)
 
@@ -366,7 +366,7 @@ Le script `06_controle_pipeline.py`, adapté à Elasticsearch, a été exécuté
 Les 2 000 messages supplémentaires de Kafka correspondent aux essais de watermark réalisés sans réactiver l'archivage HDFS. Ils ne font pas partie du périmètre du contrôle principal. La latence provient d'un seul micro-lot et ne représente pas une garantie de performance. La persistance des données après redémarrage des services a été constatée ; une reprise automatique complète après interruption brutale reste à démontrer. Les essais P3 ne constituent pas un test de charge sur l'historique complet. Les résultats confirment néanmoins la cohérence fonctionnelle du pipeline principal sur le périmètre testé et permettent à P5 d'exploiter les indices Elasticsearch.
 
 
-### Contribution P5 (sous-sections 8.5 à 8.8)
+### Contribution de Sabra El Hajjaji (sous-sections 8.5 à 8.8)
 
 > Tous les chiffres de cette section proviennent de nos exécutions du 5 décembre 2026 sur le PC de démonstration (Windows 11, Docker Desktop, 16 Go alloués). Le contrôle de bout en bout est enregistré dans `resultats/controle_reprise_P5.json` ; les figures sont dans `rapport/captures/captures_27avril/`.
 
@@ -522,7 +522,7 @@ La latence mesurée (heure d'écriture par Spark moins heure de publication par 
 
 ---
 
-## 9. Tableau de bord (contribution P5)
+## 9. Tableau de bord (contribution de Sabra El Hajjaji)
 
 > Les captures citées sont dans `rapport/captures/captures_kibana/` (journée du 24 avril) et `rapport/captures/captures_27avril/` (journée du 27 avril, essai de reprise). Tous les chiffres lus sur les captures proviennent de nos rejeux du 4 et du 5 décembre 2026.
 
