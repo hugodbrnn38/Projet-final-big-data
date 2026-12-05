@@ -1,15 +1,15 @@
-"""INF6303 - Projet de session - Étape 3 : indicateurs en continu  [À COMPLÉTER : TODO 3]
+"""INF6303 - Projet de session - Étape 3 : indicateurs en continu  [TODO 3 intégré]
 
 Lit le topic « courses », nettoie les courses (TODO 1), calcule des indicateurs sur
 des fenêtres de 15 minutes en TEMPS DE L'ÉVÉNEMENT (heure de fin de course), et les
-publie dans MongoDB (base « projet »), où le tableau de bord les lit.
+publie dans Elasticsearch, où le tableau de bord les lit.
 
 Requêtes en continu :
   A. indicateurs_15min : courses, revenu, distance et durée par fenêtre    [FOURNI]
   B. indicateur_mandat : qualité de service par secteur de départ (M6)
-  C. erreur_modele     : qualité du modèle MLlib appliqué au flux           [TODO 3, après l'étape 05]
+  C. erreur_modele     : qualité du modèle MLlib appliqué au flux           [après l'étape 05]
   D. latence           : latence de bout en bout, par micro-lot             [FOURNI]
-Toutes les 30 secondes, le programme enregistre aussi dans la collection
+Toutes les 30 secondes, le programme enregistre aussi dans l’index
 « progression » le nombre de lignes rejetées par le watermark.
 
 Lancement (dans le conteneur spark), AVANT de lancer le producteur en mode demo :
@@ -20,18 +20,20 @@ Options :
   --depart    latest (défaut : seulement les nouveaux messages) ou earliest (tout le topic)
   --watermark durée du watermark (défaut : 20 minutes)
   --nom       nom de l'exécution (défaut : principal). Un autre nom repart de zéro avec
-              ses propres checkpoints et des collections suffixées (_<nom>),
-              sans toucher à celles du tableau de bord.
+              ses propres checkpoints et des index suffixés (_<nom>),
+              sans toucher à ceux du tableau de bord.
 Interface Spark : http://localhost:4041 (si 02 tourne déjà sur 4040)
 """
 import argparse
+import re
+from importlib import import_module
 from datetime import datetime, timezone
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-from commun import (CHECKPOINTS, MODELE, ajouter_document, analyser, caracteristiques,
-                    ecrire_mongo, lire_kafka, lire_zones, nettoyer)
+from commun import (CHECKPOINTS, MODELE, ajouter_document, analyser, agregat_qualite_classification, client_elastic,
+                    ecrire_elastic, lire_kafka, lire_zones, nettoyer)
 
 p = argparse.ArgumentParser()
 p.add_argument("--depart", default="latest", choices=["latest", "earliest"])
@@ -39,26 +41,36 @@ p.add_argument("--watermark", default="20 minutes")
 p.add_argument("--modele", action="store_true")
 p.add_argument("--nom", default="principal")
 args = p.parse_args()
+if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.nom) or args.nom == "demo_p5":
+    p.error("Nom invalide ou réservé aux données fictives P5")
+# Créer et vérifier les mappings avant toute écriture.
+import_module("07_initialiser_elastic").initialiser(
+    client_elastic(), "" if args.nom == "principal" else "_" + args.nom)
+
 
 spark = SparkSession.builder.appName("03-indicateurs").getOrCreate()
+# Vérifier le modèle avant de démarrer les requêtes.
+if args.modele:
+    from pyspark.ml import PipelineModel
+    modele_charge = PipelineModel.load(MODELE)
 FENETRE = "15 minutes"
 brut = lire_kafka(spark, depart=args.depart, max_par_lot=50000)
 courses = nettoyer(analyser(brut))
 
 
-def nom_collection(collection):
-    """Collections du tableau de bord pour l'exécution « principal » ; sinon suffixées
+def nom_index(index):
+    """Index du tableau de bord pour l'exécution « principal » ; sinon suffixés
     (par exemple indicateurs_15min_essai_wm5), pour comparer deux exécutions."""
-    return collection if args.nom == "principal" else f"{collection}_{args.nom}"
+    return index if args.nom == "principal" else f"{index}_{args.nom}"
 
 
-def lancer(df, nom, collection, cle):
-    """Démarre une requête en continu qui écrit dans MongoDB, avec son checkpoint."""
+def lancer(df, nom, index, cle):
+    """Démarre une requête en continu qui écrit dans Elasticsearch, avec son checkpoint."""
     return (df.writeStream
             .queryName(nom)
             .outputMode("update")
-            .foreachBatch(ecrire_mongo(nom_collection(collection), cle))
-            .option("checkpointLocation", f"{CHECKPOINTS}/{args.nom}_{nom}")
+            .foreachBatch(ecrire_elastic(nom_index(index), cle))
+            .option("checkpointLocation", f"{CHECKPOINTS}/elastic_{args.nom}_{nom}")
             .trigger(processingTime="5 seconds")
             .start())
 
@@ -119,29 +131,13 @@ lancer(indicateur, "indicateur_mandat", "indicateur_mandat", ["debut", "secteur"
 # C. TODO 3 - Appliquer le modèle MLlib au flux
 # ---------------------------------------------------------------------------
 def erreur_du_modele(courses, modele):
-    """À COMPLÉTER par P3 (TODO 3).
-
-    P4 fournit déjà le modèle et la procédure. Branchement prévu, sans changer
-    le watermark ni les checkpoints de cette requête :
-
-        from commun import agregat_qualite_classification
-        return agregat_qualite_classification(courses, modele, args.watermark)
-
-    agregat_qualite_classification applique le PipelineModel (mêmes variables
-    qu'à l'entraînement) et retourne debut, nb_courses, cible_reelle_moy,
-    prediction_moy et exactitude. « courses » ne doit pas déjà avoir de watermark.
-    Retournez None tant que P3 n'a pas branché cet appel.
-    """
-    return None   # TODO 3
+    """Applique le contrat MLlib fourni par P4, sans watermark préalable."""
+    return agregat_qualite_classification(courses, modele, args.watermark)
 
 
 if args.modele:
-    from pyspark.ml import PipelineModel
-    erreur = erreur_du_modele(courses, PipelineModel.load(MODELE))
-    if erreur is not None:
-        lancer(erreur, "erreur_modele", "erreur_modele", ["debut"])
-    else:
-        print("TODO 3 non fait : la requête « erreur_modele » n'est pas lancée.")
+    erreur = erreur_du_modele(courses, modele_charge)
+    lancer(erreur, "erreur_modele", "erreur_modele", ["debut"])
 
 
 # ---------------------------------------------------------------------------
@@ -154,17 +150,18 @@ def mesurer_latence(lot, id_lot):
     nb = mesures.count()
     if nb == 0:
         return
-    q50, q95 = mesures.approxQuantile("ms", [0.5, 0.95], 0.01)
+    quantiles = mesures.approxQuantile("ms", [0.5, 0.95], 0.01)
+    q50, q95 = quantiles if quantiles else (None, None)
     retardes = mesures.filter("retarde").count()
-    ajouter_document(nom_collection("latence"), {"ts": datetime.now(timezone.utc), "id_lot": id_lot,
+    ajouter_document(nom_index("latence"), {"ts": datetime.now(timezone.utc), "id_lot": id_lot,
                                  "nb_messages": nb, "retardes_injectes": retardes,
-                                 "mediane_ms": q50, "p95_ms": q95})
+                                 "mediane_ms": q50, "p95_ms": q95}, ["id_lot"])
 
 
 (analyser(brut).writeStream
     .queryName("latence")
     .foreachBatch(mesurer_latence)
-    .option("checkpointLocation", f"{CHECKPOINTS}/{args.nom}_latence")
+    .option("checkpointLocation", f"{CHECKPOINTS}/elastic_{args.nom}_latence")
     .trigger(processingTime="5 seconds")
     .start())
 
@@ -177,14 +174,16 @@ while True:
     if spark.streams.awaitAnyTermination(30):
         break
     for q in spark.streams.active:
-        prog = q.lastProgress
-        if not prog or not prog.get("stateOperators"):
-            continue
-        rejetees = sum(op.get("numRowsDroppedByWatermark", 0) for op in prog["stateOperators"])
-        etat = sum(op.get("numRowsTotal", 0) for op in prog["stateOperators"])
-        ajouter_document(nom_collection("progression"), {
-            "ts": datetime.now(timezone.utc), "requete": q.name, "watermark": args.watermark,
-            "rejetees_par_watermark_dernier_lot": rejetees, "lignes_en_etat": etat,
-            "lignes_par_seconde": prog.get("processedRowsPerSecond")})
-        print(f"  [{q.name}] rejetées par le watermark (dernier lot) : {rejetees} ; "
-              f"lignes en mémoire d'état : {etat}")
+        # recentProgress couvre plusieurs micro-lots ; la clé évite les doubles comptes.
+        for prog in q.recentProgress:
+            if not prog.get("stateOperators") or not prog.get("numInputRows"):
+                continue
+            id_lot = int(prog["batchId"])
+            rejetees = sum(op.get("numRowsDroppedByWatermark", 0) for op in prog["stateOperators"])
+            etat = sum(op.get("numRowsTotal", 0) for op in prog["stateOperators"])
+            ajouter_document(nom_index("progression"), {
+                "ts": prog["timestamp"], "requete": q.name, "watermark": args.watermark,
+                "id_lot": id_lot, "rejetees_par_watermark_dernier_lot": rejetees,
+                "lignes_en_etat": etat, "lignes_par_seconde": prog.get("processedRowsPerSecond")},
+                ["requete", "id_lot"])
+        print(f"  [{q.name}] progression enregistrée")

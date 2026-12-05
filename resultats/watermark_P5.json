@@ -1,0 +1,318 @@
+{
+  "experience": "M6 - comparaison de watermarks (P5)",
+  "rejeu": {
+    "plage": "2026-04-29 06:00-10:00 (heure de fin, America/Toronto)",
+    "producteur": "--mode demo --acceleration 120 --retard-pct 20 --retard-max 30 --graine 6303",
+    "messages_publies": 14596
+  },
+  "reference": "courses distinctes de la zone nettoyée HDFS ; perdues = référence - somme nb_courses",
+  "nb_courses_par_fenetre": {
+    "p5_wm2": {
+      "06:00": 377,
+      "06:15": 636,
+      "06:30": 715,
+      "06:45": 762,
+      "07:00": 730,
+      "07:15": 858,
+      "07:30": 982,
+      "07:45": 956,
+      "08:00": 1110,
+      "08:15": 1039,
+      "08:30": 962,
+      "08:45": 1039,
+      "09:00": 1005,
+      "09:15": 976,
+      "09:30": 846,
+      "09:45": 817
+    },
+    "p5_wm5": {
+      "06:00": 399,
+      "06:15": 648,
+      "06:30": 734,
+      "06:45": 780,
+      "07:00": 758,
+      "07:15": 884,
+      "07:30": 1030,
+      "07:45": 985,
+      "08:00": 1149,
+      "08:15": 1062,
+      "08:30": 996,
+      "08:45": 1066,
+      "09:00": 1039,
+      "09:15": 998,
+      "09:30": 876,
+      "09:45": 817
+    },
+    "p5_wm10": {
+      "06:00": 407,
+      "06:15": 651,
+      "06:30": 746,
+      "06:45": 788,
+      "07:00": 780,
+      "07:15": 894,
+      "07:30": 1052,
+      "07:45": 1002,
+      "08:00": 1164,
+      "08:15": 1067,
+      "08:30": 1010,
+      "08:45": 1079,
+      "09:00": 1056,
+      "09:15": 1012,
+      "09:30": 894,
+      "09:45": 817
+    },
+    "p5_wm20": {
+      "06:00": 419,
+      "06:15": 654,
+      "06:30": 758,
+      "06:45": 789,
+      "07:00": 795,
+      "07:15": 894,
+      "07:30": 1067,
+      "07:45": 1003,
+      "08:00": 1179,
+      "08:15": 1070,
+      "08:30": 1031,
+      "08:45": 1081,
+      "09:00": 1073,
+      "09:15": 1017,
+      "09:30": 909,
+      "09:45": 817
+    },
+    "p5_wm30": {
+      "06:00": 419,
+      "06:15": 654,
+      "06:30": 758,
+      "06:45": 789,
+      "07:00": 795,
+      "07:15": 894,
+      "07:30": 1067,
+      "07:45": 1003,
+      "08:00": 1179,
+      "08:15": 1070,
+      "08:30": 1031,
+      "08:45": 1081,
+      "09:00": 1073,
+      "09:15": 1017,
+      "09:30": 909,
+      "09:45": 817
+    }
+  },
+  "essais": [
+    {
+      "essai": "p5_wm2",
+      "watermark_min": 2,
+      "publiees": 14596,
+      "reference_hdfs_distinctes": 14556,
+      "comptees_elasticsearch": 13810,
+      "perdues": 746,
+      "pct_perdues": 5.13,
+      "requetes": {
+        "indicateurs": {
+          "micro_lots": 28,
+          "rejets_watermark": 28,
+          "etat_max": 2,
+          "etat_moyen": 1.5
+        },
+        "indicateur_mandat": {
+          "micro_lots": 28,
+          "rejets_watermark": 147,
+          "etat_max": 20,
+          "etat_moyen": 14.9
+        }
+      },
+      "latence_mediane_ms": 3149.5,
+      "latence_p95_ms": 5376.5,
+      "pertes_par_fenetre": {
+        "06:00": 42,
+        "06:15": 18,
+        "06:30": 43,
+        "06:45": 27,
+        "07:00": 65,
+        "07:15": 36,
+        "07:30": 85,
+        "07:45": 47,
+        "08:00": 69,
+        "08:15": 31,
+        "08:30": 69,
+        "08:45": 42,
+        "09:00": 68,
+        "09:15": 41,
+        "09:30": 63,
+        "09:45": 0
+      }
+    },
+    {
+      "essai": "p5_wm5",
+      "watermark_min": 5,
+      "publiees": 14596,
+      "reference_hdfs_distinctes": 14556,
+      "comptees_elasticsearch": 14221,
+      "perdues": 335,
+      "pct_perdues": 2.3,
+      "requetes": {
+        "indicateurs": {
+          "micro_lots": 28,
+          "rejets_watermark": 22,
+          "etat_max": 2,
+          "etat_moyen": 1.8
+        },
+        "indicateur_mandat": {
+          "micro_lots": 28,
+          "rejets_watermark": 88,
+          "etat_max": 20,
+          "etat_moyen": 17.3
+        }
+      },
+      "latence_mediane_ms": 2997.5,
+      "latence_p95_ms": 5248.5,
+      "pertes_par_fenetre": {
+        "06:00": 20,
+        "06:15": 6,
+        "06:30": 24,
+        "06:45": 9,
+        "07:00": 37,
+        "07:15": 10,
+        "07:30": 37,
+        "07:45": 18,
+        "08:00": 30,
+        "08:15": 8,
+        "08:30": 35,
+        "08:45": 15,
+        "09:00": 34,
+        "09:15": 19,
+        "09:30": 33,
+        "09:45": 0
+      }
+    },
+    {
+      "essai": "p5_wm10",
+      "watermark_min": 10,
+      "publiees": 14596,
+      "reference_hdfs_distinctes": 14556,
+      "comptees_elasticsearch": 14419,
+      "perdues": 137,
+      "pct_perdues": 0.94,
+      "requetes": {
+        "indicateurs": {
+          "micro_lots": 28,
+          "rejets_watermark": 14,
+          "etat_max": 3,
+          "etat_moyen": 2.1
+        },
+        "indicateur_mandat": {
+          "micro_lots": 28,
+          "rejets_watermark": 50,
+          "etat_max": 30,
+          "etat_moyen": 20.1
+        }
+      },
+      "latence_mediane_ms": 2966.0,
+      "latence_p95_ms": 5200.0,
+      "pertes_par_fenetre": {
+        "06:00": 12,
+        "06:15": 3,
+        "06:30": 12,
+        "06:45": 1,
+        "07:00": 15,
+        "07:15": 0,
+        "07:30": 15,
+        "07:45": 1,
+        "08:00": 15,
+        "08:15": 3,
+        "08:30": 21,
+        "08:45": 2,
+        "09:00": 17,
+        "09:15": 5,
+        "09:30": 15,
+        "09:45": 0
+      }
+    },
+    {
+      "essai": "p5_wm20",
+      "watermark_min": 20,
+      "publiees": 14596,
+      "reference_hdfs_distinctes": 14556,
+      "comptees_elasticsearch": 14556,
+      "perdues": 0,
+      "pct_perdues": 0.0,
+      "requetes": {
+        "indicateurs": {
+          "micro_lots": 27,
+          "rejets_watermark": 0,
+          "etat_max": 3,
+          "etat_moyen": 2.7
+        },
+        "indicateur_mandat": {
+          "micro_lots": 27,
+          "rejets_watermark": 0,
+          "etat_max": 30,
+          "etat_moyen": 26.1
+        }
+      },
+      "latence_mediane_ms": 2987.0,
+      "latence_p95_ms": 5171.0,
+      "pertes_par_fenetre": {
+        "06:00": 0,
+        "06:15": 0,
+        "06:30": 0,
+        "06:45": 0,
+        "07:00": 0,
+        "07:15": 0,
+        "07:30": 0,
+        "07:45": 0,
+        "08:00": 0,
+        "08:15": 0,
+        "08:30": 0,
+        "08:45": 0,
+        "09:00": 0,
+        "09:15": 0,
+        "09:30": 0,
+        "09:45": 0
+      }
+    },
+    {
+      "essai": "p5_wm30",
+      "watermark_min": 30,
+      "publiees": 14596,
+      "reference_hdfs_distinctes": 14556,
+      "comptees_elasticsearch": 14556,
+      "perdues": 0,
+      "pct_perdues": 0.0,
+      "requetes": {
+        "indicateurs": {
+          "micro_lots": 27,
+          "rejets_watermark": 0,
+          "etat_max": 4,
+          "etat_moyen": 3.3
+        },
+        "indicateur_mandat": {
+          "micro_lots": 27,
+          "rejets_watermark": 0,
+          "etat_max": 40,
+          "etat_moyen": 32.1
+        }
+      },
+      "latence_mediane_ms": 3157.0,
+      "latence_p95_ms": 5406.5,
+      "pertes_par_fenetre": {
+        "06:00": 0,
+        "06:15": 0,
+        "06:30": 0,
+        "06:45": 0,
+        "07:00": 0,
+        "07:15": 0,
+        "07:30": 0,
+        "07:45": 0,
+        "08:00": 0,
+        "08:15": 0,
+        "08:30": 0,
+        "08:45": 0,
+        "09:00": 0,
+        "09:15": 0,
+        "09:30": 0,
+        "09:45": 0
+      }
+    }
+  ]
+}

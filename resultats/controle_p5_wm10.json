@@ -1,0 +1,58 @@
+{
+  "date_du_controle": "2026-12-05T17:42:44",
+  "kafka": {
+    "messages": 1974387,
+    "messages_par_partition": {
+      "0": 200905,
+      "1": 661066,
+      "2": 229847,
+      "3": 359064,
+      "4": 289184,
+      "5": 234321
+    }
+  },
+  "hdfs": {
+    "zone_brute": 1974387,
+    "zone_nettoyee": 1968350,
+    "zone_nettoyee_course_id_distincts": 1866222,
+    "taux_rejet_nettoyage_pct": 0.31
+  },
+  "execution": "p5_wm10",
+  "elasticsearch": {
+    "indicateurs_15min_p5_wm10": 16,
+    "indicateur_mandat_p5_wm10": 160,
+    "erreur_modele_p5_wm10": 0,
+    "latence_p5_wm10": 28,
+    "progression_p5_wm10": 56
+  },
+  "coherence_depuis_2026-04-29": {
+    "somme_nb_courses_elasticsearch": 14419,
+    "courses_zone_nettoyee": 43668,
+    "courses_distinctes_zone_nettoyee": 14556,
+    "doublons_zone_nettoyee": 29112,
+    "ecart": 29249
+  },
+  "latence_ms": {
+    "micro_lots": 28,
+    "mediane_des_medianes": 2966.0,
+    "mediane_des_p95": 5200.0
+  },
+  "rejetees_par_watermark": [
+    {
+      "index": "progression_p5_wm10",
+      "requete": "indicateur_mandat",
+      "watermark": "10 minutes",
+      "rejetees_observees": 50,
+      "micro_lots_observes": 28,
+      "lots_manquants_dans_intervalle": 0
+    },
+    {
+      "index": "progression_p5_wm10",
+      "requete": "indicateurs",
+      "watermark": "10 minutes",
+      "rejetees_observees": 14,
+      "micro_lots_observes": 28,
+      "lots_manquants_dans_intervalle": 0
+    }
+  ]
+}

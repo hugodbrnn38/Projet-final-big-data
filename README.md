@@ -2,28 +2,57 @@
 
 Trousse de départ du projet de session (Automne 2026). Lisez d'abord l'énoncé (`INF6303_Projet_Session_Enonce.pdf`). Ce fichier explique comment **installer**, **lancer** et **remettre** le projet.
 
-## Équipe et passage de relais
+## Équipe
+
+- **Équipe 6, mandat M6 : qualité de service.** La cible du modèle est la classe `lente` (vitesse strictement inférieure à 15 km/h). L'expérience approfondie porte sur le **watermark**.
+- **Présentation :** 9 décembre 2026.
+- **Membres :** Agouanet Franklin Platini, Deberne Hugo, El Hajjaji Sabra, Kanjiep Kepgnou Mikael, Kapawa Gaston Raphaël.
+
+| Rôle | Responsable | Livrables principaux |
+| --- | --- | --- |
+| **P1 — Ingestion et indicateur du mandat** | Deberne Hugo (*à confirmer*) | `src/commun.py` (TODO 0, mandat M6) ; `pipeline.ps1` ; indicateur M6 dans `src/03_flux_indicateurs.py` (TODO 2) ; chargement de l'historique ; rapport, sections 2 et 3 et partie M6 de la section 5 ; annexe D |
+| **P2 — Qualité des données et SQL** | Agouanet Franklin Platini | `nettoyer` et `anomalies` dans `src/commun.py` (TODO 1) ; `src/04_analyse_lots.py` (TODO 4) ; `resultats/analyse_lots.json`, `resultats/plan_requete.txt`, `resultats/plan_requete3.txt` ; rapport, sections 4 et 6 ; annexe A |
+| **P3 — Intégration du flux** | Kapawa Gaston Raphaël | Modèle appliqué au flux dans `src/03_flux_indicateurs.py` et `src/commun.py` (TODO 3) ; migration vers Elasticsearch et Kibana (`src/07_initialiser_elastic.py`, `compose.yaml`) ; `src/06_controle_pipeline.py` (`--nom`) ; `src/test_modele_p3.py` ; `resultats/validation_P3/` ; `resultats/controle.json` ; `LIVRAISON_P3_M6.md`, `VALIDATION_Migration.md`, `README_Pour_P5.md` ; rapport, section 8 (partie P3) ; annexe F |
+| **P4 — Modèle** | Kanjiep Kepgnou Mikael | `src/05_entrainement_modele.py` (TODO 5) ; modèle retenu `modeles/M6/` (arbre de décision) ; `resultats/modele.json` ; rapport, section 7 |
+| **P5 — Tableau de bord, démo et évaluation** | El Hajjaji Sabra | Tableau de bord Kibana `tableau/kibana/` (équivalent du TODO 6) et `rapport/captures/captures_kibana/` ; reprise après panne (`resultats/controle_reprise_P5.json`) ; expérience watermark (`resultats/controle_p5_wm*.json`, `resultats/watermark_P5.*`, `outils_P5/`, `rapport/captures/watermark_P5.png`) ; vidéo de secours `video_secours_M6.mp4` (2 min 04, rejeu du 28 avril ; fichier hors dépôt Git) ; rapport, section 8 (partie P5) et section 9 |
+
+L'attribution est déduite des auteurs des commits Git (P1 = compte `hugodbrnn38`, P2 = `Platini20`) et des annexes du rapport. Elle est **à confirmer par l'équipe** avant la remise. Deux points restent à confirmer :
+- le compte `hugodbrnn38` a aussi déposé la trousse de départ : ses commits ne sont donc pas tous des livrables de P1 ;
+- l'introduction, la conclusion (rapport, sections 1 et 10) et les diapositives ne sont pas encore attribuées.
+
+## Passage de relais entre les membres
+
+Les rôles et la répartition du travail sont dans la section **Équipe** ci-dessus. Ce tableau décrit l'ordre des tâches et ce que chaque rôle transmet au suivant.
 
 | Ordre | Responsable | À faire et à transmettre |
 | --- | --- | --- |
-| 1 | **P1 — Ingestion et indicateur du mandat** | Configurer le mandat M6 dans `src/commun.py` (TODO 0), livrer `pipeline.ps1` et documenter l’architecture et l’ingestion. Dans `src/03_flux_indicateurs.py`, joindre les courses à la table des zones, calculer l’indicateur du mandat par fenêtre de temps et publier les agrégats dans MongoDB (TODO 2). Transmettre à P2 la procédure de chargement et à P3 le code de l’indicateur, ses champs et sa clé MongoDB. Le chargement historique de référence contient **1 570 915 messages** sur six partitions. |
+| 1 | **P1 — Ingestion et indicateur du mandat** | Configurer le mandat M6 dans `src/commun.py` (TODO 0), livrer `pipeline.ps1` et documenter l’architecture et l’ingestion. Dans `src/03_flux_indicateurs.py`, joindre les courses à la table des zones, calculer l’indicateur du mandat par fenêtre de temps et publier les agrégats dans Elasticsearch (TODO 2). Transmettre à P2 la procédure de chargement et à P3 le code de l’indicateur, ses champs et sa clé documentaire Elasticsearch. Le chargement historique de référence contient **1 570 915 messages** sur six partitions. |
 | 2 | **P2 — Qualité et SQL** | Recréer l'historique sur son ordinateur, quantifier les anomalies dans `04_analyse_lots.py` (TODO 4), puis coder `nettoyer` dans `commun.py` (TODO 1). Rejouer Kafka avec les nouvelles règles et comparer les volumes brut/nettoyé. Ajouter deux requêtes Spark SQL et analyser un plan d'exécution. Partager le code, `resultats/analyse_lots.json`, `resultats/plan_requete.txt` et la procédure pour reconstruire le nettoyé. |
 | 3 | **P4 — Modèle** | Recréer ou réutiliser la zone nettoyée, puis lancer `05_entrainement_modele.py` (TODO 5). Comparer au moins deux modèles à une référence sans fuite de données. Transmettre le modèle retenu ou la procédure pour l'entraîner, ses variables et ses métriques à P3. |
-| 4 | **P3 — Intégration du flux** | Intégrer l’indicateur de P1 avec les règles de nettoyage de P2 et appliquer au flux le modèle livré par P4 (TODO 3). Configurer les checkpoints et comparer deux watermarks sur un rejeu avec événements en retard. Transmettre à P5 les collections MongoDB, leurs champs et les résultats des essais. |
-| 5 | **P5 — Tableau de bord et démo** | Compléter `tableau/app.py` (TODO 6) et présenter au moins quatre visualisations. Lancer la démo et mesurer la reprise, la latence et le débit. Rassembler les résultats sur le watermark de P3 et approfondir l'expérience prévue par le mandat. |
+| 4 | **P3 — Intégration du flux** | Intégrer l’indicateur de P1 avec les règles de nettoyage de P2 et appliquer au flux le modèle livré par P4 (TODO 3). Configurer les checkpoints et comparer deux watermarks sur un rejeu avec événements en retard. Transmettre à P5 les indices Elasticsearch, leurs champs et les résultats des essais. |
+| 5 | **P5 — Tableau de bord et démo** | Réaliser le tableau de bord Kibana (équivalent fonctionnel du TODO 6) et présenter au moins quatre visualisations. Lancer la démo et mesurer la reprise, la latence et le débit. Rassembler les résultats sur le watermark de P3 et approfondir l'expérience prévue par le mandat. |
 
 ## Travail sur plusieurs machines
 
-Chaque membre peut cloner le dépôt chez lui. Le dossier `data/` fournit les fichiers de départ. Les messages Kafka, les fichiers HDFS, les collections MongoDB et le modèle entraîné sont produits dans l'environnement Docker utilisé pour les exécuter.
+Chaque membre peut cloner le dépôt chez lui. Le dossier `data/` fournit les fichiers de départ. Les messages Kafka, les fichiers HDFS, les indices Elasticsearch et le modèle entraîné sont produits dans l'environnement Docker utilisé pour les exécuter.
 
 - **P2** lance `Initialiser` et `Charger` sur sa machine pour créer l'historique brut, puis suit les étapes 4 et 5 pour analyser les anomalies et reconstruire la zone nettoyée.
 - **P4** entraîne le modèle sur une machine où la zone nettoyée est disponible. Sur un clone indépendant, il recrée l'historique et applique les règles de P2 avant l'étape 6.
 - **P3** peut lancer les indicateurs sans modèle pour tester M6. Pour tester le flux complet avec `--modele`, le modèle de P4 doit être disponible dans le HDFS utilisé par Spark.
-- **P5** peut développer Streamlit chez lui. Pour afficher les résultats du flux complet, il lance le tableau de bord sur l'environnement dont MongoDB reçoit les agrégats.
+- **P5** peut configurer Kibana chez lui. Pour afficher les résultats du flux complet, il lance le tableau de bord sur l'environnement dont Elasticsearch reçoit les agrégats.
 
 **Pour la présentation, choisir un seul PC de démo.** Y récupérer la version commune du dépôt, préparer l'historique nettoyé et le modèle, puis lancer le flux et le producteur de démo dans l'ordre indiqué à l'étape 7.
 
 ## Démarrage rapide sous Windows
+
+**Migration P3 (MongoDB et Streamlit remplacés par Elasticsearch et Kibana 8.17.4) :**
+- `pipeline.ps1` ne fait appel ni à MongoDB ni à Streamlit : il peut être utilisé tel quel.
+- `COMMANDES_A_COPIER_COLLER.md` n'est **pas à jour** (il annonce encore le tableau de bord sur le port 8501) : suivre ce README.
+- Initialiser les mappings avec `docker compose exec spark python3 07_initialiser_elastic.py` après le démarrage des services.
+- Le modèle doit être disponible dans HDFS avant `--modele`.
+
+La liste ordonnée des commandes, de zéro jusqu'à la démo, est dans la section **« Procédure complète, de zéro jusqu'à la démo »** ci-dessous.
+
 
 Démarrer Docker Desktop, puis ouvrir PowerShell à la racine du dépôt. Dans le **terminal 1** :
 
@@ -47,7 +76,53 @@ Charger l'historique une seule fois dans un environnement neuf. Le script refuse
 .\pipeline.ps1 Demo -Du 2026-04-24 -Au 2026-04-25 -Acceleration 60 -RetardPct 2
 ```
 
-Sans paramètres, `Demo` rejoue du 24 au 30 avril inclus avec une accélération de 60 et 2 % de retards injectés. Pour démarrer sans modèle pendant le développement, omettre `--modele` de la commande Spark. Le tableau de bord est accessible sur <http://localhost:8501>.
+Sans paramètres, `Demo` rejoue du 24 au 30 avril inclus avec une accélération de 60 et 2 % de retards injectés. Pour démarrer sans modèle pendant le développement, omettre `--modele` de la commande Spark. Le tableau de bord est accessible sur <http://localhost:5601>.
+
+## Procédure complète, de zéro jusqu'à la démo (Windows PowerShell 5.1)
+
+Toutes les commandes se lancent **à la racine du dépôt**, sans `&&`. Prévoir trois terminaux :
+
+| Terminal | Rôle |
+| --- | --- |
+| **T1** | `Initialiser`, puis l'archivage `02` (reste occupé) |
+| **T2** | Commandes ponctuelles, chargement, producteur, `06` |
+| **T3** | Indicateurs `03 --modele` (reste occupé) |
+
+Pas plus de **deux programmes Spark à la fois** : arrêter `03` avant `04`, `05` ou `06`. Si PowerShell refuse les scripts : `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+
+| # | Où | Commande | Réussi quand |
+| --- | --- | --- | --- |
+| 1 | — | Démarrer Docker Desktop | « Engine running » |
+| 2 | T1 | `.\pipeline.ps1 Initialiser` | Enchaîne `docker compose up -d --build`, la vérification `00_verifier_donnees.py`, la création du topic `courses` (6 partitions) et lance `02_flux_archivage.py` au premier plan. Réussi quand s'affichent `Données conformes au manifeste.`, puis `Archivage en cours`. |
+| 3 | T2 | `docker compose ps` | 7 services `running`, `elasticsearch` `(healthy)` |
+| 4 | T2 | `docker compose exec spark python3 07_initialiser_elastic.py` | 5 lignes `<index> OK` (`indicateurs_15min`, `indicateur_mandat`, `erreur_modele`, `latence`, `progression`). Ne pas utiliser `--demo` ici. |
+| 5 | T2 | `.\pipeline.ps1 Charger` | **Une seule fois**, sur un topic vide (le script refuse sinon). Réussi quand s'affiche `Terminé : 1 570 915 messages`. Attendre ensuite que `02` ait tout archivé : sur <http://localhost:4040>, le débit d'entrée retombe à 0. |
+| 6 | T2 | Copier le modèle de P4 dans HDFS (encadré ci-dessous) | `hdfs dfs -ls -R /projet/modeles/M6` liste `metadata/` et `stages/` |
+| 7 | T2 | *Si nécessaire :* étapes 4 à 6 de la section 5 (`04_analyse_lots.py`, puis `05_entrainement_modele.py`) | `04` réécrit `resultats/analyse_lots.json`. `05` réentraîne le modèle et **écrase** `/projet/modeles/M6` : il remplace l'étape 6, il ne s'y ajoute pas. |
+| 8 | T2 | `docker compose exec spark spark-submit test_modele_p3.py` | `TEST DE CHARGEMENT : REUSSI` |
+| 9 | T3 | `docker compose exec spark spark-submit 03_flux_indicateurs.py --modele` | `Indicateurs en cours (watermark : 20 minutes)`. À lancer **avant** le producteur (`--depart latest` par défaut). Interface Spark : <http://localhost:4041>. |
+| 10 | T2 | `.\tableau\kibana\preparer_kibana.ps1 -Source reel` | Les alias `vue_*` pointent sur les index sans suffixe ; 5 data views `p5-*` `OK` |
+| 11 | T2 | `.\tableau\kibana\importer_kibana.ps1` | Les 2 tableaux de bord apparaissent dans <http://localhost:5601> (*Dashboards*) |
+| 12 | T2 | `.\pipeline.ps1 Demo -Du 2026-04-24 -Au 2026-04-25 -Acceleration 60 -RetardPct 2` | `Terminé : 75 441 messages` après environ 24 min (24 h de courses ÷ 60). Dans Kibana, plage du 24 avril 2026, rafraîchissement toutes les 10 s. |
+| 13 | T3, puis T2 | Arrêter `03` (Ctrl+C) une minute après `Terminé`, puis `docker compose exec spark spark-submit 06_controle_pipeline.py --depuis 2026-04-24 --nom principal` | Dans le JSON affiché : `ecart` = 0 et `doublons_zone_nettoyee` = 0 |
+
+**Étape 6 — copier le modèle de P4 dans HDFS.** Le dossier `modeles/` n'est monté dans aucun conteneur. `03` lit le modèle dans `/projet/modeles/M6` (`MODELE` dans `src/commun.py`).
+
+```powershell
+docker compose exec namenode hdfs dfs -test -d /projet/modeles/M6
+$LASTEXITCODE                      # 0 : déjà présent, passer à la vérification
+docker compose exec namenode rm -rf /tmp/M6
+docker cp .\modeles\M6 inf6303-projet-namenode-1:/tmp/M6
+docker compose exec namenode hdfs dfs -mkdir -p /projet/modeles
+docker compose exec namenode hdfs dfs -put /tmp/M6 /projet/modeles/
+docker compose exec namenode hdfs dfs -ls -R /projet/modeles/M6
+```
+
+Le nom du conteneur `inf6303-projet-namenode-1` découle de `name: inf6303-projet` dans `compose.yaml` (copie réussie vers ce nom sur le PC de démonstration). Sans nom de conteneur, utiliser l'équivalent `docker compose cp .\modeles\M6 namenode:/tmp/M6`.
+
+**Après l'étape 13.** Avec `--nom principal`, `06` écrase `resultats/controle.json`, qui est suivi par Git et contient le contrôle de P3. Copier le résultat sous un autre nom (`Copy-Item resultats\controle.json resultats\controle_demo.json`), puis faire `git restore resultats/controle.json`, sauf décision contraire de l'équipe.
+
+**Rejouer une démo sur un environnement existant.** Ne jamais republier une période déjà publiée : les doublons de `course_id` faussent `06`. Choisir une journée encore jamais publiée dans ce topic.
 
 ## 1. Ce que contient la trousse
 
@@ -55,19 +130,25 @@ Sans paramètres, `Demo` rejoue du 24 au 30 avril inclus avec une accélération
 PROJET_INF6303/
 ├── pipeline.ps1                   # démarrage, chargement et démo sous Windows
 ├── compose.yaml                  # tous les services Docker du projet
-├── docker/                       # images construites par Docker (Spark, outils, tableau)
+├── docker/                       # images construites par Docker (Spark, outils) ; tableau.Dockerfile (Streamlit) n'est plus utilisé par compose.yaml
 ├── conf/                         # configuration de Spark (connecteur Kafka, fuseau horaire, journaux)
 ├── hadoop-config/                # configuration de HDFS
 ├── src/                          # programmes du pipeline (visibles dans les conteneurs sous /projet/src)
-│   ├── commun.py                 # TODO 0-1 : numéro de mandat, nettoyage ; schéma, emplacements, MongoDB
+│   ├── commun.py                 # TODO 0-1 : numéro de mandat, nettoyage ; schéma, emplacements, Elasticsearch
 │   ├── 00_verifier_donnees.py    # FOURNI   : contrôle des données fournies (manifeste)
 │   ├── 01_producteur.py          # FOURNI   : publication des courses dans Kafka
 │   ├── 02_flux_archivage.py      # FOURNI   : Kafka -> HDFS (zone brute, zone nettoyée)
-│   ├── 03_flux_indicateurs.py    # M6 et TODO 3 : Kafka -> fenêtres -> MongoDB : qualité de service et application du modèle
+│   ├── 03_flux_indicateurs.py    # M6 et TODO 3 : Kafka -> fenêtres -> Elasticsearch : qualité de service et application du modèle
 │   ├── 04_analyse_lots.py        # TODO 4   : Spark SQL en lots sur l'historique HDFS
 │   ├── 05_entrainement_modele.py # TODO 5   : MLlib, prédiction de la cible du mandat
-│   └── 06_controle_pipeline.py   # FOURNI   : contrôle de bout en bout (volumes, cohérence, latence)
-├── tableau/app.py                # TODO 6   : tableau de bord Streamlit (http://localhost:8501)
+│   ├── 06_controle_pipeline.py   # FOURNI   : contrôle de bout en bout (volumes, cohérence, latence)
+│   ├── 07_initialiser_elastic.py # P3       : création et vérification des index Elasticsearch (mappings stricts)
+│   └── test_modele_p3.py         # P3       : test de chargement du modèle depuis HDFS
+├── modeles/M6/                   # modèle MLlib retenu par P4, à copier dans HDFS (/projet/modeles/M6)
+├── tableau/app.py                # référence historique du TODO 6 ; remplacée par Kibana (http://localhost:5601)
+├── tableau/kibana/               # P5 : scripts Kibana et tableaux de bord exportés (tableau_de_bord.ndjson)
+├── outils_P5/                    # P5 : analyse de l'expérience watermark (exécutée sur l'hôte)
+├── rapport/captures/             # figures du rapport (captures Kibana, graphiques)
 ├── data/                         # DONNÉES FOURNIES : courses, zones, manifeste (ne pas modifier)
 └── resultats/                    # résultats JSON produits par les programmes (à remettre)
 ```
@@ -87,10 +168,10 @@ PROJET_INF6303/
 |---|---|---|
 | kafka | `apache/kafka:4.3.0` (KRaft, 1 broker) | ingestion |
 | namenode, datanode | `apache/hadoop:3.4.3` | HDFS : zones brute et nettoyée |
-| mongo | `mongo:8.0.30-noble` | vue de service du tableau de bord |
-| spark | `apache/spark:4.2.1-python3` + numpy 2.2.6, pymongo 4.11.3 ; connecteur `spark-sql-kafka-0-10_2.13:4.2.1` | Structured Streaming, Spark SQL, MLlib |
+| elasticsearch | `docker.elastic.co/elasticsearch/elasticsearch:8.17.4` | vue de service du tableau de bord |
+| spark | `apache/spark:4.2.1-python3` + numpy 2.2.6, client Python Elasticsearch ; connecteur `spark-sql-kafka-0-10_2.13:4.2.1` | Structured Streaming, Spark SQL, MLlib |
 | outils | `python:3.11-slim` + pandas 2.2.3, confluent-kafka 2.6.1 | vérification des données et producteur |
-| tableau | `python:3.11-slim` + streamlit 1.40.2, pymongo 4.11.3, pandas 2.2.3, plotly 5.24.1 | tableau de bord |
+| kibana | `docker.elastic.co/kibana/kibana:8.17.4` | tableau de bord |
 
 ## 4. Données
 
@@ -114,14 +195,14 @@ Les données sont **fournies** dans `data/` : il n'y a rien à télécharger ni 
 
 **Mandat configuré (TODO 0)** — M6, qualité de service. La cible du modèle est la classe lente (moins de 15 km/h). L’expérience approfondie porte sur le watermark.
 
-Ouvrez PowerShell (ou un terminal) **dans le dossier `PROJET_INF6303`**. Les commandes exactes sont aussi dans `COMMANDES_A_COPIER_COLLER.md`. Prévoyez **trois terminaux** : un pour l'archivage, un pour les indicateurs et un pour le producteur.
+Ouvrez PowerShell (ou un terminal) **dans le dossier `PROJET_INF6303`**. Les commandes exactes sont aussi dans `COMMANDES_A_COPIER_COLLER.md`, mais ce fichier n'a pas été mis à jour après la migration (port 8501) : en cas de différence, ce README fait foi. Prévoyez **trois terminaux** : un pour l'archivage, un pour les indicateurs et un pour le producteur.
 
 ### Étape 0 – Démarrer l'environnement (une seule fois, 5 à 10 minutes la première fois)
 ```powershell
 docker compose up -d --build
 docker compose ps          # tous les services doivent être « running »
 ```
-Interfaces : HDFS <http://localhost:9870> · Spark <http://localhost:4040> (puis 4041, 4042) · tableau de bord <http://localhost:8501>
+Interfaces : HDFS <http://localhost:9870> · Spark <http://localhost:4040> (puis 4041, 4042) · tableau de bord <http://localhost:5601>
 
 ### Étape 1 – Vérifier les données fournies
 ```powershell
@@ -196,7 +277,12 @@ docker compose exec spark spark-submit 03_flux_indicateurs.py --modele
 # terminal 3 : rejouer la dernière semaine d'avril, une heure de courses par minute
 docker compose exec outils python 01_producteur.py --mode demo --du 2026-04-24 --au 2026-05-01 --acceleration 60 --retard-pct 2
 ```
-Ouvrez <http://localhost:8501> : le tableau de bord se met à jour toutes les 5 secondes.
+Avant le producteur, préparez Kibana (alias `vue_*` sur les vrais index, data views, tableaux de bord) :
+```powershell
+.\tableau\kibana\preparer_kibana.ps1 -Source reel
+.\tableau\kibana\importer_kibana.ps1
+```
+Ouvrez ensuite <http://localhost:5601> et activez le rafraîchissement automatique (voir « Tableau de bord Kibana »).
 
 ### Indicateur M6 — Qualité de service
 
@@ -204,7 +290,7 @@ Le mandat de l'équipe est **M6** et la présentation est prévue le **9 décemb
 
 Une course est lente si sa vitesse est **strictement inférieure à 15 km/h**. Les durées manquantes ou non positives sont exclues des moyennes de durée et de vitesse. Une distance manquante, négative ou non finie exclut la course des mesures de vitesse. La part des courses lentes se calcule sur les courses dont la vitesse est calculable.
 
-La collection MongoDB `indicateur_mandat` contient un document par couple `debut` et `secteur`. P5 peut afficher `duree_moy_min`, `vitesse_moy_kmh` et `pct_courses_lentes`. Les champs `nb_courses`, `nb_vitesses_valides` et `nb_courses_lentes` donnent le volume et le dénominateur. Le pourcentage vaut `null` quand aucune vitesse n'est calculable. Le champ `fin_fenetre` donne la fin de la fenêtre.
+L'index Elasticsearch `indicateur_mandat` contient un document par couple `debut` et `secteur`. P5 peut afficher `duree_moy_min`, `vitesse_moy_kmh` et `pct_courses_lentes`. Les champs `nb_courses`, `nb_vitesses_valides` et `nb_courses_lentes` donnent le volume et le dénominateur. Le pourcentage vaut `null` quand aucune vitesse n'est calculable. Le champ `fin_fenetre` donne la fin de la fenêtre.
 
 Pour un essai isolé, lancer le flux avant le producteur de démo avec un nom d'exécution distinct. Les résultats M6 apparaissent dans `indicateur_mandat_m6_essai`. P3 pourra réutiliser la même période et les mêmes paramètres de publication pour comparer deux watermarks.
 
@@ -216,18 +302,44 @@ docker compose exec spark spark-submit 03_flux_indicateurs.py --nom m6_essai --w
 ```powershell
 docker compose exec spark spark-submit 06_controle_pipeline.py --depuis 2026-04-24
 ```
-- **(a) Reprise** : pendant la démonstration, arrêtez `03` (Ctrl+C), attendez une minute, relancez **la même commande**, puis exécutez `06`, qui compare les comptages du flux (MongoDB) et des lots (HDFS).
-- **(b) Retards** : arrêtez d'abord l'exécution principale de `03`. Comparez ensuite deux watermarks sur un rejeu court (une journée), en donnant un nom différent à chaque exécution, par exemple `--watermark "2 minutes" --nom wm2`. Les collections de cette exécution sont suffixées (`_wm2`) et le tableau de bord n'est pas touché.
-- **(c) Latence** : la collection `latence` et le fichier `resultats/controle.json` donnent la médiane et le 95e centile.
+- **(a) Reprise** : pendant la démonstration, arrêtez `03` (Ctrl+C), attendez une minute, relancez **la même commande**, puis exécutez `06`, qui compare les comptages du flux (Elasticsearch) et des lots (HDFS).
+- **(b) Retards** : arrêtez d'abord l'exécution principale de `03`. Comparez ensuite deux watermarks sur un rejeu court (une journée), en donnant un nom différent à chaque exécution, par exemple `--watermark "2 minutes" --nom wm2`. Les index de cette exécution sont suffixés (`_wm2`) et le tableau de bord n'est pas touché. Ne jamais réutiliser un `--nom` déjà employé (voir Dépannage).
+- **(c) Latence** : l’index `latence` et le fichier `resultats/controle.json` donnent la médiane et le 95e centile. Avec `--nom X`, `06` écrit `resultats/controle_X.json`.
+
+## Tableau de bord Kibana
+
+- **Adresse :** <http://localhost:5601>, menu *Dashboards*. Le fuseau est réglé sur `America/Toronto`.
+- **Deux tableaux de bord** :
+  - **« M6 – Qualité de service »** : indicateurs clés, demande et revenu, courses lentes par secteur, carte de chaleur vitesse × secteur × heure, fiabilité du modèle dans le flux ;
+  - **« Santé du pipeline »** : latence, rejets par le watermark, mémoire d'état.
+- **Alias :** les data views ne lisent jamais un index directement, mais un alias `vue_<index>`. `preparer_kibana.ps1` fait pointer ces alias vers la source voulue :
+  - `-Source reel` : les index sans suffixe ;
+  - `-Source demo` : les données fictives `_demo_p5` ;
+  - `-Suffixe <nom>` : un essai.
+
+  Les mêmes tableaux de bord servent donc pour la démo, les vraies données et les essais.
+- **Export et import :** `exporter_kibana.ps1` sauvegarde les objets dans `tableau/kibana/tableau_de_bord.ndjson`. `importer_kibana.ps1` les réimporte, toujours **après** `preparer_kibana.ps1`.
+- **Détails :** data views, champs calculés pour les moyennes pondérées et points de vigilance sont dans `tableau/kibana/README_kibana.md`. Les captures sont dans `rapport/captures/captures_kibana/`.
+
+## Expériences d'évaluation (P5)
+
+Les protocoles et l'interprétation sont dans les sections 8 (évaluation du pipeline) et 9 (tableau de bord) du rapport.
+
+- **Reprise après panne** (journée du 27 avril, `--acceleration 60 --retard-pct 2`). `03` a été arrêté par Ctrl+C pendant le flux, puis relancé avec la même commande, donc avec les mêmes checkpoints. Résultat dans `resultats/controle_reprise_P5.json` : 71 808 courses dans Elasticsearch pour 71 808 courses distinctes dans la zone nettoyée, `ecart` = 0, `doublons_zone_nettoyee` = 0.
+- **Watermark** (2, 5, 10, 20 et 30 min). Cinq exécutions isolées `03 --nom p5_wmX --watermark "X minutes"` sur le même rejeu : 29 avril 06:00-10:00, `--acceleration 120 --retard-pct 20 --retard-max 30 --graine 6303`.
+  - Contrôles bruts : `resultats/controle_p5_wm*.json`.
+  - Synthèse : `resultats/watermark_P5.json` et `.csv`, graphique `rapport/captures/watermark_P5.png`.
+  - Les courses perdues sont calculées par rapport aux courses **distinctes** de la zone nettoyée.
+  - Pour régénérer la synthèse (sur l'hôte, avec matplotlib), voir `outils_P5/README.md`.
 
 ## 6. Arrêter, reprendre, remettre à zéro
 
 ```powershell
-docker compose stop          # arrêter (les données HDFS et MongoDB sont conservées)
+docker compose stop          # arrêter (les données HDFS et Elasticsearch sont conservées)
 docker compose start         # reprendre
-docker compose down -v       # TOUT effacer (Kafka, HDFS, MongoDB) pour repartir de zéro
+docker compose down -v       # TOUT effacer (Kafka, HDFS, Elasticsearch) pour repartir de zéro
 ```
-Attention : les messages Kafka sont perdus à chaque `docker compose down`. Il faut alors refaire les étapes 2 et 3.
+Attention : Ne pas utiliser `down -v` sur un environnement à conserver. Vérifier la persistance des volumes avant toute recréation.
 
 ## 7. Dépannage
 
@@ -235,11 +347,20 @@ Attention : les messages Kafka sont perdus à chaque `docker compose down`. Il f
 |---|---|
 | `spark-submit` s'arrête avec un manque de mémoire | Augmentez la mémoire de Docker ; n'exécutez pas plus de deux programmes Spark à la fois. |
 | L'archivage n'écrit rien | Vérifiez que le producteur a bien publié (`docker compose logs kafka`) et que `namenode` et `datanode` tournent. |
-| Le tableau de bord reste « en attente » | Lancez `03` **avant** le producteur en mode demo (option `--depart latest`). |
-| Erreur sur un checkpoint après une modification du code d'une requête | Changez `--nom` pour repartir de zéro, ou effacez le dossier `/projet/checkpoints/...` correspondant. |
+| Le tableau de bord Kibana reste vide | Lancez `03` **avant** le producteur en mode demo (option `--depart latest`). Vérifiez que les alias `vue_*` pointent sur la bonne source (`preparer_kibana.ps1 -Source reel`) et que la plage de temps couvre la période rejouée. |
+| Erreur sur un checkpoint après une modification du code d'une requête | Changez `--nom` pour repartir de zéro, sans supprimer les checkpoints ni les index existants. |
 | HDFS en « safe mode » juste après le démarrage | Attendez 30 secondes et relancez. |
+| `00_verifier_donnees.py` refuse `zones.csv` (somme SHA-256 différente du manifeste) | Le clone Windows avait converti les fins de ligne en CRLF (`core.autocrlf=true`). Corrigé par `.gitattributes` (`data/** -text`, commit `ef90706`). Sur un clone antérieur, récupérer la version LF du fichier : `Remove-Item data\zones.csv`, puis `git checkout -- data/zones.csv`, puis relancer `00`. |
+| Ctrl+C sur le producteur ne l'arrête pas | Ctrl+C dans PowerShell ne stoppe que le client `docker compose exec` : le producteur **continue dans le conteneur `outils`** et republie la période, ce qui crée des doublons. **Ne jamais interrompre le producteur** ; attendre `Terminé`. |
+| Une commande lancée deux fois (producteur, `03`) | Avant chaque essai, vérifier qu'aucune instance ne tourne déjà, avec `docker compose top spark` (programmes `spark-submit`) et `docker compose top outils` (`01_producteur.py`). Deux `03` sur le même `--nom` partagent un checkpoint : l'un d'eux s'arrête sur `SparkConcurrentModificationException`. |
+| Réutiliser un `--nom` d'essai | **Ne jamais réutiliser un `--nom`** : `03` reprendrait les checkpoints et les index de l'essai précédent, et `06` écraserait `resultats/controle_<nom>.json`. Prendre un nouveau nom pour chaque essai. |
+| `ecart` de `06` très élevé alors qu'aucune course n'est perdue | Quand une même plage est publiée plusieurs fois, la zone nettoyée contient des doublons et `ecart` les compte. Comparer plutôt `somme_nb_courses_elasticsearch` à `courses_distinctes_zone_nettoyee`. |
 | Journaux des services | `docker compose logs --tail=100 <service>` |
+
+## Validation P3
+
+Voir `LIVRAISON_P3_M6.md`, `VALIDATION_Migration.md` et `README_Pour_P5.md`. Les volumes historiques de référence ci-dessus proviennent de la trousse et ne constituent pas des résultats du test P3.
 
 ## 8. Remise
 
-**Remise unique, avant la première présentation : le 8 décembre 2026, 23 h 59.** Une archive `.zip` contenant : le rapport (PDF), le dossier `src/` complété, `tableau/app.py`, `resultats/` (les fichiers JSON et le plan) et ce `README.md` complété d'une section **Équipe** (numéro de mandat, membres et répartition du travail), les diapositives (PDF) et la vidéo de secours (lien ou fichier). Ne remettez **ni** le dossier `data/`, **ni** les volumes Docker, **ni** les checkpoints.
+**Remise unique, avant la première présentation : le 8 décembre 2026 (17 h 00 selon la page 1 de l'énoncé, 23 h 59 selon la section 8 ; à confirmer avec le professeur, viser 17 h 00).** Une archive `.zip` contenant : le rapport (PDF), le dossier `src/` complété, `tableau/app.py` (exigence originale ; équivalent Kibana `tableau/kibana/` à faire confirmer), `resultats/` (les fichiers JSON et le plan) et ce `README.md` complété d'une section **Équipe** (numéro de mandat, membres et répartition du travail), les diapositives (PDF) et la vidéo de secours (lien ou fichier). Ne remettez **ni** le dossier `data/`, **ni** les volumes Docker, **ni** les checkpoints.

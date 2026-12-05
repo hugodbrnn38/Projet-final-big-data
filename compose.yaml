@@ -2,13 +2,13 @@
 # INF6303 - Projet de session (Automne 2026)
 # Une plateforme de VTC en temps réel (Gatineau–Ottawa)
 #
-#   kafka      : courtier Kafka 4.3.0 (1 broker, mode KRaft)
-#   namenode   : HDFS, gestionnaire des métadonnées
-#   datanode   : HDFS, stockage des blocs
-#   mongo      : MongoDB 8.0, vue de service du tableau de bord
-#   spark      : Spark 4.2.1 (Structured Streaming, Spark SQL, MLlib)
-#   outils     : Python (vérification des données, producteur Kafka)
-#   tableau    : tableau de bord Streamlit (http://localhost:8501)
+#   kafka         : courtier Kafka 4.3.0 (1 broker, mode KRaft)
+#   namenode      : HDFS, gestionnaire des métadonnées
+#   datanode      : HDFS, stockage des blocs
+#   elasticsearch : indexation et stockage des indicateurs
+#   spark         : Spark 4.2.1 (Structured Streaming, Spark SQL, MLlib)
+#   outils        : Python (vérification des données, producteur Kafka)
+#   kibana        : visualisation analytique (http://localhost:5601)
 #
 # Démarrage : docker compose up -d --build
 # Arrêt     : docker compose stop        (les données sont conservées)
@@ -62,17 +62,27 @@ services:
       - ./hadoop-config:/opt/hadoop/etc/hadoop:ro
     networks: [projet]
 
-  mongo:
-    image: mongo:8.0.30-noble
-    hostname: mongo
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    hostname: elasticsearch
     environment:
-      MONGO_INITDB_ROOT_USERNAME: inf6303
-      MONGO_INITDB_ROOT_PASSWORD: inf6303
-    command: ["mongod", "--wiredTigerCacheSizeGB", "0.5"]
+      discovery.type: single-node
+      cluster.name: inf6303-m6
+      node.name: elasticsearch
+      xpack.security.enabled: "false"
+      xpack.security.enrollment.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
     ports:
-      - "27017:27017"
+      - "127.0.0.1:9200:9200"
     volumes:
-      - mongo-data:/data/db
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
     networks: [projet]
 
   spark:
@@ -86,6 +96,7 @@ services:
     working_dir: /projet/src
     environment:
       TZ: America/Toronto       # heures locales, comme les données
+      ELASTICSEARCH_URL: "http://elasticsearch:9200"
     ports:
       - "4040:4040"     # interface web du 1er programme Spark lancé
       - "4041:4041"     # 2e programme
@@ -97,7 +108,7 @@ services:
       - ./conf/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
       - ./conf/log4j2.properties:/opt/spark/conf/log4j2.properties:ro
       - ivy-cache:/tmp/.ivy2
-    depends_on: [kafka, namenode, datanode, mongo]
+    depends_on: [kafka, namenode, datanode, elasticsearch]
     networks: [projet]
 
   outils:
@@ -115,18 +126,20 @@ services:
     depends_on: [kafka]
     networks: [projet]
 
-  tableau:
-    build:
-      context: .
-      dockerfile: docker/tableau.Dockerfile
-    image: inf6303-projet-tableau:1.0
-    hostname: tableau
-    command: ["streamlit", "run", "app.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.headless", "true"]
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.4
+    hostname: kibana
+    environment:
+      SERVER_NAME: kibana
+      SERVER_HOST: "0.0.0.0"
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      NODE_OPTIONS: "--max-old-space-size=768"
     ports:
-      - "8501:8501"     # tableau de bord
-    volumes:
-      - ./tableau:/projet/tableau
-    depends_on: [mongo]
+      - "127.0.0.1:5601:5601"
+    mem_limit: 1g
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
     networks: [projet]
 
 networks:
@@ -135,5 +148,5 @@ networks:
 volumes:
   namenode-data:
   datanode-data:
-  mongo-data:
+  elasticsearch-data:
   ivy-cache:
