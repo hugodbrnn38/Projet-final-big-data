@@ -1,0 +1,6 @@
+essai,watermark_min,publiees,reference_hdfs_distinctes,comptees_elasticsearch,perdues,pct_perdues,rejets_indicateurs,etat_max_indicateurs,etat_moyen_indicateurs,rejets_indicateur_mandat,etat_max_indicateur_mandat,etat_moyen_indicateur_mandat,latence_mediane_ms,latence_p95_ms
+p5_wm2,2,14596,14556,13810,746,5.13,28,2,1.5,147,20,14.9,3149.5,5376.5
+p5_wm5,5,14596,14556,14221,335,2.3,22,2,1.8,88,20,17.3,2997.5,5248.5
+p5_wm10,10,14596,14556,14419,137,0.94,14,3,2.1,50,30,20.1,2966.0,5200.0
+p5_wm20,20,14596,14556,14556,0,0.0,0,3,2.7,0,30,26.1,2987.0,5171.0
+p5_wm30,30,14596,14556,14556,0,0.0,0,4,3.3,0,40,32.1,3157.0,5406.5
