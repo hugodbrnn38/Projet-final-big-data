@@ -17,8 +17,8 @@
 | 5. Traitement en continu | P1 / P3 | 2 | M6 rédigé ; intégration du modèle à compléter |
 | **6. Analyses en lots** | **P2** | **1,75** | **rédigée** |
 | 7. Modèle de prédiction | P4 | 1,5 | rédigée |
-| 8. Évaluation du pipeline | P3 / P5 | 2 | à rédiger |
-| 9. Tableau de bord | P5 | 1,5 | à rédiger |
+| 8. Évaluation du pipeline | P3 / P5 | 2 | rédigée (P3 : 8.1 à 8.4 ; P5 : 8.5 à 8.8) |
+| 9. Tableau de bord | P5 | 1,5 | rédigée |
 | 10. Discussion et conclusion | tous | 1 | à rédiger |
 | Annexes | tous | hors limite | en cours |
 
@@ -290,7 +290,9 @@ return agregat_qualite_classification(courses, modele, args.watermark)
 
 ---
 
-## 8. Évaluation du pipeline — contribution P3
+## 8. Évaluation du pipeline
+
+Les sous-sections 8.1 à 8.4 sont la contribution de P3 ; les sous-sections 8.5 à 8.8 sont celle de P5.
 
 ### 8.1 Validation des indicateurs métier (TODO 2)
 
@@ -362,6 +364,229 @@ Le script `06_controle_pipeline.py`, adapté à Elasticsearch, a été exécuté
 |Latence P95 observée|12,313 s|
 
 Les 2 000 messages supplémentaires de Kafka correspondent aux essais de watermark réalisés sans réactiver l'archivage HDFS. Ils ne font pas partie du périmètre du contrôle principal. La latence provient d'un seul micro-lot et ne représente pas une garantie de performance. La persistance des données après redémarrage des services a été constatée ; une reprise automatique complète après interruption brutale reste à démontrer. Les essais P3 ne constituent pas un test de charge sur l'historique complet. Les résultats confirment néanmoins la cohérence fonctionnelle du pipeline principal sur le périmètre testé et permettent à P5 d'exploiter les indices Elasticsearch.
+
+
+### Contribution P5 (sous-sections 8.5 à 8.8)
+
+> Tous les chiffres de cette section proviennent de nos exécutions du 5 décembre 2026 sur le PC de démonstration (Windows 11, Docker Desktop, 16 Go alloués). Le contrôle de bout en bout est enregistré dans `resultats/controle_reprise_P5.json` ; les figures sont dans `rapport/captures/captures_27avril/`.
+
+### 8.5 Reprise après panne
+
+**Objectif.** Vérifier qu'un arrêt de la requête d'indicateurs (`03_flux_indicateurs.py`) en plein flux ne fait ni perdre ni compter deux fois de courses, grâce aux checkpoints de Spark Structured Streaming et à l'écriture idempotente dans Elasticsearch.
+
+**Protocole.**
+
+1. L'archivage (`02`) et les indicateurs (`03 --modele`) tournent ; la journée du **27 avril 2026** n'a jamais été publiée auparavant.
+2. Le producteur rejoue cette journée en temps accéléré (`--acceleration 60`, une heure de courses par minute), avec 2 % de courses envoyées en retard (`--retard-pct 2`).
+3. Quand le flux atteint 08:00 (heure des courses), la requête `03` est arrêtée par Ctrl+C, puis relancée **avec la même commande**, donc avec les mêmes checkpoints.
+4. Le producteur n'est pas interrompu : les messages publiés pendant la panne s'accumulent dans Kafka.
+5. À la fin du rejeu, `06_controle_pipeline.py --depuis 2026-04-27` compare la somme des `nb_courses` écrite dans Elasticsearch au nombre de courses distinctes de la zone nettoyée de HDFS.
+
+**Chronologie mesurée.**
+
+| Événement | Heure réelle | Heure des courses |
+|---|---|---|
+| Début du rejeu | 15:21:03 | 00:00 |
+| Arrêt de `03` (panne) | 15:30:02 | ≈ 08:00 |
+| Reprise de `03` (« Indicateurs en cours ») | 15:31:47 | ≈ 09:45 |
+| Fin du rejeu (`Terminé`) | 15:45:25 | 23:59 |
+
+La requête est restée arrêtée **1 min 45 s**, soit environ **1 h 45 de courses** publiées sans être traitées.
+
+**Résultats.**
+
+| Mesure (journée du 27 avril) | Valeur |
+|---|---|
+| Messages publiés par le producteur | 72 025 (en 1 452,8 s, 50 messages/s) |
+| Courses dans la zone nettoyée (HDFS) | 71 808 (217 rejetées par le nettoyage, 0,3 %) |
+| Courses distinctes dans la zone nettoyée | 71 808 |
+| Somme des `nb_courses` dans Elasticsearch | **71 808** |
+| Doublons dans la zone nettoyée | **0** |
+| **Écart flux / lots** | **0** |
+
+**Interprétation.** Malgré l'arrêt en plein flux, chaque course a été comptée **une fois et une seule**. Deux mécanismes l'expliquent :
+
+- **Le checkpoint** (offsets Kafka déjà traités et état des agrégations fenêtrées, conservés dans HDFS). À la relance, Spark recharge l'état (messages `The state for version … doesn't exist in loadedMaps … normal for the first batch`) et reprend la lecture exactement au premier offset non traité. Rien n'est relu deux fois, rien n'est sauté.
+- **L'écriture idempotente.** Chaque document Elasticsearch a un identifiant stable (début de fenêtre et clés métier) : si un micro-lot est rejoué, les documents sont remplacés et non dupliqués.
+
+La reprise est aussi **visible dans le tableau de bord** : la courbe de demande du 27 avril ne présente aucun trou entre 08:00 et 10:00 (figure `27_02_v2_demande_continue_malgre_panne.png`). Les fenêtres publiées pendant la panne ont été remplies au rattrapage.
+
+**Coût de la reprise.** Le rattrapage se voit sur la latence (figure `27_08_tb2_pic_latence_rattrapage_1531.png`). Juste après la relance, la latence de bout en bout monte à environ **45 s en médiane et 58 s au 95e centile** (moyennes par tranche de 30 s lues dans Kibana), parce que les premiers micro-lots traitent l'arriéré accumulé pendant la panne. En moins d'une minute, elle revient à son niveau normal (3 à 4 s). La mémoire d'état de la requête du mandat passe d'environ 25 à 42 lignes pendant le rattrapage, puis redescend.
+
+### 8.6 Expérience approfondie M6 : choix du watermark
+
+> Exécutions du 5 décembre 2026 sur le PC de démonstration ; contrôles 06 lancés entre 17:24 et 17:57. Les données sont dans `resultats/watermark_P5.json` et `resultats/watermark_P5.csv`. Les contrôles bruts de chaque essai sont dans `resultats/controle_p5_wm*.json`.
+
+**Objectif.** Mesurer, pour les indicateurs M6 calculés sur des fenêtres de 15 minutes, l'effet du watermark sur deux grandeurs opposées :
+- la **précision** : le nombre de courses en retard que Spark écarte et qui manquent donc dans Elasticsearch ;
+- la **mémoire** : le nombre de lignes que Spark garde en état en attendant les retardataires.
+
+Cette expérience prolonge l'essai de P3 (5 et 20 minutes, `resultats/validation_P3/C5/bilan_watermarks.csv`) avec cinq valeurs, un volume sept fois plus grand et une mesure directe des courses perdues.
+
+**Protocole.**
+
+1. Cinq exécutions isolées de `03_flux_indicateurs.py` : `--nom p5_wm2`, `p5_wm5`, `p5_wm10`, `p5_wm20` et `p5_wm30`, avec `--watermark` de 2, 5, 10, 20 et 30 minutes. Chaque exécution a ses propres checkpoints et ses propres index (`indicateurs_15min_p5_wmX`, `progression_p5_wmX`, etc.). Elles ne touchent pas au tableau de bord.
+2. Pour chaque essai, le **même rejeu** : la plage du 29 avril 2026 de 06:00 à 10:00 (heure de fin de course), soit 16 fenêtres de 15 minutes et **14 596 messages** publiés :
+   ```
+   01_producteur.py --mode demo --du 2026-04-29T06:00 --au 2026-04-29T10:00 --acceleration 120 --retard-pct 20 --retard-max 30 --graine 6303
+   ```
+   Avec la graine fixe, ce sont les mêmes courses qui sont retardées à chaque rejeu : 2 992 courses (20,5 %), avec un retard d'au plus 30 minutes de temps d'événement. Ce sont les conditions de retard de l'essai de P3.
+3. Après stabilisation, `06_controle_pipeline.py --depuis 2026-04-29 --nom p5_wmX` produit `resultats/controle_p5_wmX.json`.
+4. **Référence.** On compare aux **14 556 courses distinctes** de la zone nettoyée de HDFS (40 de moins que les 14 596 publiées, écartées par le nettoyage). On n'utilise pas le champ `ecart` de 06 : la plage a été rejouée cinq fois, et la zone nettoyée en contient donc cinq copies à la fin (72 780 lignes). **Courses perdues = 14 556 − somme des `nb_courses` de `indicateurs_15min_p5_wmX`.**
+5. L'état et les rejets proviennent de l'index `progression_p5_wmX` (27 ou 28 micro-lots par requête, aucun lot manquant). La latence provient de l'index `latence_p5_wmX`, résumé par 06.
+
+**Résultats.**
+
+| Watermark | Comptées | **Perdues** | % perdues | Rejets Spark (indicateurs / M6) | État max M6 | État moyen M6 | État max / moy. indicateurs | Latence médiane / p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 min | 13 810 | **746** | 5,13 % | 28 / 147 | 20 | 14,9 | 2 / 1,5 | 3 150 / 5 377 |
+| 5 min | 14 221 | **335** | 2,30 % | 22 / 88 | 20 | 17,3 | 2 / 1,8 | 2 998 / 5 249 |
+| 10 min | 14 419 | **137** | 0,94 % | 14 / 50 | 30 | 20,1 | 3 / 2,1 | 2 966 / 5 200 |
+| 20 min | 14 556 | **0** | 0,00 % | 0 / 0 | 30 | 26,1 | 3 / 2,7 | 2 987 / 5 171 |
+| 30 min | 14 556 | **0** | 0,00 % | 0 / 0 | 40 | 32,1 | 4 / 3,3 | 3 157 / 5 407 |
+
+*Pour les 5 essais : 14 596 publiées, référence HDFS de 14 556 courses distinctes. La latence est la médiane, sur les micro-lots, des médianes et des 95es centiles par lot.*
+
+![Courses perdues et état maximal de la requête du mandat selon le watermark](rapport/captures/watermark_P5.png)
+
+*Figure 8.6 — Courses perdues (barres, axe gauche) et état maximal de la requête du mandat (courbe, axe droit) selon le watermark.*
+
+**Perte fenêtre par fenêtre.** On compare les `nb_courses` de chaque fenêtre à ceux de l'essai de 30 minutes, qui n'a rien perdu. Ses valeurs sont identiques à celles de l'essai de 20 minutes sur les 16 fenêtres.
+
+| Fenêtre | 06:00 | 06:15 | 06:30 | 06:45 | 07:00 | 07:15 | 07:30 | 07:45 | 08:00 | 08:15 | 08:30 | 08:45 | 09:00 | 09:15 | 09:30 | 09:45 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Référence (30 min) | 419 | 654 | 758 | 789 | 795 | 894 | 1 067 | 1 003 | 1 179 | 1 070 | 1 031 | 1 081 | 1 073 | 1 017 | 909 | 817 |
+| Perdues, 2 min | 42 | 18 | 43 | 27 | 65 | 36 | **85** | 47 | 69 | 31 | 69 | 42 | 68 | 41 | 63 | 0 |
+| Perdues, 5 min | 20 | 6 | 24 | 9 | **37** | 10 | **37** | 18 | 30 | 8 | 35 | 15 | 34 | 19 | 33 | 0 |
+| Perdues, 10 min | 12 | 3 | 12 | 1 | 15 | 0 | 15 | 1 | 15 | 3 | **21** | 2 | 17 | 5 | 15 | 0 |
+
+Les fenêtres qui perdent le plus sont celles de 07:30 (85 courses à 2 minutes), 07:00, 08:00 et 08:30, à l'heure de pointe du matin. On observe deux régularités :
+- **Les fenêtres qui commencent à l'heure pile ou à la demie (:00 et :30) perdent environ deux fois plus que celles de :15 et :45**, à tous les watermarks. Hypothèse non vérifiée : le watermark n'avance qu'une fois par micro-lot, soit environ 9 minutes de temps d'événement ici. Le moment où il dépasse la fin d'une fenêtre tombe donc plus ou moins tôt selon la fenêtre, et certaines fenêtres sont fermées plus vite que d'autres.
+- **La dernière fenêtre (09:45) ne perd rien.** Après 10:00, aucune course plus récente n'arrive. Le watermark n'avance plus et cette fenêtre reste ouverte pour les retardataires. Ce n'est pas le cas en régime permanent.
+
+**Interprétation.**
+
+*Compromis entre précision et mémoire.* Passer de 2 à 20 minutes fait tomber la perte de 5,13 % à 0. En contrepartie, l'état moyen de la requête du mandat passe de 14,9 à 26,1 lignes (+75 %), et son maximum de 20 à 30 lignes. Au-delà de 20 minutes, il n'y a plus rien à gagner : l'essai de 30 minutes compte exactement les mêmes courses, mais garde en moyenne 32,1 lignes et jusqu'à 40. Le watermark de **20 minutes**, déjà retenu par défaut, est donc le plus petit des cinq essais qui ne perd aucune course dans ce rejeu. Les volumes d'état restent faibles en valeur absolue : une ligne par fenêtre ouverte et par secteur. Ils grandissent toutefois proportionnellement au nombre de fenêtres ouvertes, donc au watermark.
+
+*Pourquoi 20 minutes suffisent alors que les retards vont jusqu'à 30 minutes.* Spark n'écarte pas une course parce qu'elle a plus de 20 minutes de retard. Il l'écarte seulement si la **fenêtre de 15 minutes à laquelle elle appartient est déjà fermée**, c'est-à-dire si la fin de cette fenêtre est antérieure au watermark (heure d'événement maximale vue − 20 min). Une course qui se termine au début de sa fenêtre bénéficie donc de presque 15 minutes de plus. La tolérance réelle se situe ainsi **entre 20 et 35 minutes** selon la position de la course dans sa fenêtre.
+
+Cette règle n'explique pas à elle seule les zéros observés. Une course terminée en fin de fenêtre avec 21 à 30 minutes de retard devrait encore être écartée. Un deuxième effet s'ajoute : **le watermark n'est recalculé qu'à la fin de chaque micro-lot** et ne s'applique qu'au lot suivant. Avec un déclencheur de 5 secondes et une accélération de 120, un micro-lot couvre environ 9 minutes de temps d'événement (240 minutes en 27 ou 28 lots). Le watermark « en vigueur » est donc en retard de plusieurs minutes, ce qui élargit encore la tolérance. C'est sans doute pour cette raison que 20 minutes suffisent ici. Avec un temps réel non accéléré, chaque lot ne couvrirait que 5 secondes d'événements. La tolérance effective se rapprocherait alors de la règle théorique, et quelques courses pourraient être perdues à 20 minutes. Cette conséquence n'a pas été mesurée.
+
+*La latence ne dépend pas du watermark.* La latence médiane reste entre 2 966 et 3 157 ms, et le p95 entre 5 171 et 5 407 ms, sans tendance liée au watermark. C'est attendu : en mode de sortie `update`, Spark réécrit à chaque micro-lot les fenêtres modifiées, sans attendre qu'elles soient fermées. Le watermark décide seulement **quand une fenêtre est oubliée**, pas quand elle est publiée. En mode `append`, au contraire, une fenêtre ne serait publiée qu'à sa fermeture, et la latence augmenterait d'au moins la durée du watermark.
+
+**Limites.**
+
+- **Un seul rejeu** de 4 heures à l'heure de pointe, avec un seul tirage de retards (graine 6303). Les écarts entre essais n'ont pas d'intervalle de confiance. Une autre plage, un autre taux de retard ou une autre accélération pourraient déplacer le seuil.
+- **06 compte les doublons dans la cohérence.** Rejouer la même plage cinq fois rend son champ `ecart` faux à partir du deuxième essai (14 891, 29 249, 43 668, 58 224). Nous avons recalculé la perte à partir des courses distinctes. L'écart affiché par 06 ne doit pas être cité tel quel.
+- **Les rejets de Spark sont approximatifs et sous-estiment la perte.** À 2 minutes, `numRowsDroppedByWatermark` indique 28 rejets pour la requête des indicateurs, alors que 746 courses manquent. Ce compteur porte probablement sur les lignes déjà pré-agrégées par partition, pas sur les courses. C'est d'ailleurs cohérent avec les rejets plus nombreux de la requête M6, qui groupe aussi par secteur. Il ne sert qu'à détecter des rejets, pas à les compter. Le suivi de `progression` est en outre échantillonné toutes les 30 secondes ; ici, aucun micro-lot ne manque.
+- L'état est mesuré en **lignes**, pas en octets. Sur un flux plus large (49 zones au lieu de 10 secteurs, ou plusieurs jours), la différence de mémoire entre 20 et 30 minutes serait plus marquée.
+- Le modèle (requête C) n'était pas activé dans ces essais : les index `erreur_modele_p5_wmX` sont vides.
+- **Deux incidents d'exécution, sans effet mesuré sur les résultats.** L'essai à 5 minutes a été arrêté quelques secondes après la fin du rejeu, puis relancé depuis son checkpoint pour traiter les derniers messages. Pour l'essai à 10 minutes, la commande a été lancée deux fois : la seconde instance s'est arrêtée dès le premier micro-lot sur une erreur de checkpoint partagé (`SparkConcurrentModificationException`), sans rien écrire, et la première a traité tout le rejeu. Dans les deux cas, les comptages sont cohérents avec les autres essais (28 micro-lots, sommes par fenêtre égales au total de 06). Leçon : vérifier avec `docker compose top spark` qu'aucune instance ne tourne avant chaque essai.
+
+**Comparaison avec l'essai de P3.**
+
+| | P3 (`essai_wm5` / `essai_wm20`) | P5 (`p5_wm5` / `p5_wm20`) |
+|---|---|---|
+| Rejeu | 2 000 messages, 1er avril depuis 00:00 (nuit, faible trafic) | 14 596 messages, 29 avril 06:00-10:00 (pointe) |
+| Conditions de retard | 20 %, max 30 min, graine 6303, accélération 120 | identiques |
+| Rejets Spark, indicateurs | 5 / 0 | 22 / 0 |
+| Rejets Spark, M6 | 11 / 0 | 88 / 0 |
+| État max M6 | 24 / 33 | 20 / 30 |
+| Courses perdues | non mesuré | 335 / **0** |
+
+Les deux essais vont dans le même sens : à 5 minutes, Spark écarte des courses ; à 20 minutes, il n'en écarte aucune, et l'état maximal M6 augmente d'environ 10 lignes. L'essai de P5 apporte trois éléments :
+- trois valeurs intermédiaires, qui montrent que la perte décroît progressivement (5,13 %, 2,30 %, 0,94 %) jusqu'à s'annuler entre 10 et 20 minutes ;
+- la **mesure directe des courses perdues**, qui montre que les rejets de Spark les sous-estiment fortement (88 rejets M6 pour 335 courses perdues à 5 minutes) ;
+- la confirmation sur un volume sept fois plus grand, aux heures de pointe, que le défaut de 20 minutes choisi par P3 est le plus petit watermark testé sans perte.
+
+Les deux essais ne portent pas sur la même plage horaire. Leurs valeurs absolues ne sont donc pas directement comparables.
+
+### 8.7 Latence et débit
+
+| Mesure | Valeur | Source |
+|---|---|---|
+| Latence de bout en bout, médiane des médianes | **3,5 s** (3 506,5 ms) | `controle_reprise_P5.json`, 634 micro-lots |
+| Latence de bout en bout, médiane des 95e centiles | **5,7 s** (5 736 ms) | idem |
+| Débit de publication, chargement de l'historique | **15 185 messages/s** (1 570 915 messages en 103,5 s) | sortie de `pipeline.ps1 Charger` |
+| Débit du flux en mode démonstration | 50 messages/s (`--acceleration 60`) | sortie du producteur |
+
+La latence mesurée (heure d'écriture par Spark moins heure de publication par le producteur) répond à la question directrice : les indicateurs sont disponibles **en quelques secondes**. Elle est dominée par l'intervalle de déclenchement des micro-lots (5 s) : un message attend en moyenne la moitié de cet intervalle avant d'être traité.
+
+**Sensibilité à la charge de la machine.** Pendant un enregistrement d'écran lancé en parallèle, certains micro-lots ont pris de 35 à 58 s au lieu de 5 s (messages `Current batch is falling behind` de Spark). Sur un seul PC, Kafka, HDFS, Elasticsearch, Kibana et deux programmes Spark se partagent le processeur : la latence dépend directement de la charge. Sur une vraie grappe, chaque service aurait ses propres ressources.
+
+### 8.8 Limites et leçons apprises
+
+- **Un seul essai de panne, de type « arrêt propre »** (Ctrl+C). Un arrêt brutal du conteneur Spark n'a pas été mesuré.
+- **La première tentative (25 avril) n'a pas été retenue.** Interrompre le producteur par Ctrl+C dans PowerShell ne l'arrête pas dans le conteneur Docker : il a continué de publier, et la journée s'est retrouvée publiée **deux fois** (73 257 messages en trop dans Kafka). Les copies arrivant derrière le watermark expliquent les **événements rejetés** comptés par `06` (de 200 à 1 302 selon la requête, valeurs approximatives tirées des relevés de progression toutes les 30 s). C'est une illustration concrète du rôle du watermark, mais aussi une limite de l'idempotence : la zone brute conserve les doublons, que seules les analyses en lots éliminent (`dropDuplicates`).
+- **Le débit de traitement de Spark** (lignes par seconde) n'est enregistré que dans l'index `progression` (`lignes_par_seconde`). Il n'a pas été agrégé ici.
+
+---
+
+## 9. Tableau de bord (contribution P5)
+
+> Les captures citées sont dans `rapport/captures/captures_kibana/` (journée du 24 avril) et `rapport/captures/captures_27avril/` (journée du 27 avril, essai de reprise). Tous les chiffres lus sur les captures proviennent de nos rejeux du 4 et du 5 décembre 2026.
+
+### 9.1 Choix de Kibana et organisation
+
+**Kibana à la place de Streamlit.** Le professeur a recommandé aux équipes de réaliser la visualisation avec Elasticsearch et Kibana plutôt qu'avec MongoDB et Streamlit. Notre flux (`03_flux_indicateurs.py`) écrit donc ses agrégats dans cinq index Elasticsearch (`indicateurs_15min`, `indicateur_mandat`, `erreur_modele`, `latence`, `progression`). Le tableau de bord est construit dans Kibana 8.17 avec l'éditeur Lens. Par rapport à Streamlit, Kibana apporte le rafraîchissement automatique, les filtres interactifs et le choix de la période sans code, mais le tableau de bord n'est plus un fichier Python : il est versionné sous forme d'export (`tableau/kibana/tableau_de_bord.ndjson`).
+
+**Trois choix techniques.**
+
+- **Des alias plutôt que des noms d'index.** Les vues de données Kibana pointent sur des alias (`vue_indicateurs_15min`, `vue_indicateur_mandat`…), pas directement sur les index. Le script `tableau/kibana/preparer_kibana.ps1` fait basculer les cinq alias en une seule requête atomique vers les données fictives de mise au point (`-Source demo`), vers les données réelles (`-Source reel`) ou vers un essai de watermark (`-Suffixe p5_wm10`). Le tableau de bord a ainsi été construit avant que le flux réel n'existe, puis branché sur les vraies données sans être modifié.
+- **Des moyennes pondérées.** Une moyenne des `vitesse_moy_kmh` par fenêtre donnerait le même poids à une fenêtre de 10 courses qu'à une fenêtre de 400. Des champs calculés (*runtime fields*) définis dans les vues de données (par exemple `vitesse_x_valides = vitesse_moy_kmh × nb_vitesses_valides`) permettent de calculer la vraie moyenne : `sum(vitesse_x_valides) / sum(nb_vitesses_valides)`. Les index ne sont pas modifiés.
+- **Le fuseau horaire.** Le flux écrit les dates en UTC avec fuseau explicite (`…Z`). Kibana est réglé sur `America/Toronto` (paramètre `dateFormat:tz`), de sorte que les courses s'affichent à leur heure locale.
+
+**Deux tableaux de bord.** Les indicateurs métier sont horodatés à l'heure des courses (avril 2026), alors que la latence et la progression le sont à l'heure réelle d'écriture (décembre 2026). Une seule plage de temps ne peut pas couvrir les deux familles d'index. Nous avons donc séparé :
+- **« M6 – Qualité de service »** (champ de temps `debut`), pour l'exploitant de la plateforme ;
+- **« Santé du pipeline »** (champ de temps `ts`, 15 à 30 dernières minutes), pour l'équipe technique et la démonstration.
+
+Les deux se rafraîchissent toutes les 10 secondes.
+
+### 9.2 Les visualisations et les questions d'affaires
+
+L'énoncé demande au moins quatre visualisations. Nous en proposons huit, réparties en onze panneaux (V1 regroupe quatre indicateurs).
+
+| # | Visualisation | Question d'affaires | Index |
+|---|---|---|---|
+| V1 | Quatre indicateurs clés : courses et revenu de la dernière fenêtre, vitesse moyenne, part des courses lentes | Comment va la région en ce moment ? | `indicateurs_15min`, `indicateur_mandat` |
+| V2 | Courses et revenu par fenêtre de 15 minutes (deux axes) | Comment évolue la demande dans la journée ? | `indicateurs_15min` |
+| V3 | Part des courses lentes par secteur, avec la normale historique de 26,4 % | Où et quand le service ralentit-il ? | `indicateur_mandat` |
+| V4 | Carte de chaleur de la vitesse moyenne pondérée, secteur × heure | Quels secteurs sont lents, à quelles heures ? | `indicateur_mandat` |
+| V5 | Exactitude pondérée du modèle, taux réel et taux prédit de courses lentes | Le modèle reste-t-il fiable sur le flux ? | `erreur_modele` |
+| V6 | Latence de bout en bout (médiane et 95e centile) par micro-lot | Les indicateurs arrivent-ils en quelques secondes ? | `latence` |
+| V7a | Événements rejetés par le watermark, par requête | Perd-on des courses en retard ? | `progression` |
+| V7b | Lignes conservées en mémoire d'état, par requête | Que coûte l'attente des retardataires ? | `progression` |
+
+La normale de 26,4 % de V3 vient des analyses en lots : elle correspond à la part de courses lentes sur l'historique nettoyé (`resultats/modele.json`), cohérente avec la requête Spark SQL 2 de P2 (`resultats/analyse_lots.json`). Elle relie ainsi le tableau de bord en continu aux analyses sur l'historique.
+
+### 9.3 Lecture commentée
+
+**Indicateurs clés et demande (figures `02_kibana_tb1_v1_indicateurs_cles_et_v2.png` et `03_kibana_tb1_v2_demande_revenu.png`).** Sur la journée du vendredi 24 avril, la part des courses lentes atteint **29,85 %**, au-dessus de la normale de 26,4 %, ce qui est cohérent pour un jour de semaine (la normale inclut les fins de semaine, plus fluides). La vitesse moyenne pondérée est de **19,0 km/h**. La courbe de demande montre deux pointes, vers 07:30 et vers 17:30, à environ 1 300 courses par fenêtre de 15 minutes, et un creux vers 03:00, à moins de 200 courses. Le revenu suit la même forme que la demande. Les indicateurs « dernière fenêtre » utilisent la fonction `last_value` : pendant le flux, la dernière fenêtre est encore incomplète et sa valeur augmente à chaque micro-lot (mode de sortie `update`).
+
+**Part des courses lentes par secteur (figure `04_kibana_tb1_v3_courses_lentes_par_secteur.png`).** C'est l'indicateur du mandat M6. Aux heures de pointe, **Ottawa-Centre et Hull dépassent 70 %** de courses lentes (jusqu'à 78 % pour Ottawa-Centre), alors que les autres secteurs restent entre 20 et 30 %. En dehors des pointes, Ottawa-Centre reste autour de 25 % et Hull autour de 18 %, tandis que les secteurs périphériques descendent sous 10 %. Une seule normale par secteur ferait donc passer chaque heure de pointe pour une anomalie : un seuil d'alerte réaliste devrait dépendre du secteur et de la période.
+
+**Carte de chaleur (figure `05_kibana_tb1_v4_heatmap_vitesse_secteur_heure.png`).** Elle répond d'un coup d'œil à la question « où et quand ». Les deux pointes forment deux colonnes rouges (13 à 18 km/h) dans presque tous les secteurs, et **Hull et Ottawa-Centre restent orange ou rouges presque toute la journée**. La nuit, les secteurs périphériques (Aylmer, Aéroport, Buckingham-Masson) dépassent 33 km/h.
+
+**Fiabilité du modèle sur le flux (figure `06_kibana_tb1_v5_fiabilite_modele_flux.png`).** Le taux prédit suit de près le taux réel de courses lentes, y compris pendant les pointes. L'exactitude se maintient entre environ 85 et 95 % hors pointe, mais descend vers **73-75 % aux heures de pointe**, sous l'exactitude obtenue en test (83,9 %, ligne de référence). Le modèle se trompe donc surtout quand la lenteur dépend du trafic du moment, une information qu'il ne voit pas à la prise en charge (il ne connaît que la zone, la distance, l'heure, le jour et le nombre de passagers). Ajouter un indicateur de trafic récent par secteur, calculé par le flux lui-même, serait une amélioration naturelle.
+
+**Santé du pipeline (figures `27_08_tb2_pic_latence_rattrapage_1531.png` et `27_09_tb2_latence_stable_apres_reprise.png`).** En régime normal, la latence de bout en bout est d'environ **3,5 s en médiane et 5,5 à 6 s au 95e centile**. Pendant l'essai de reprise du 27 avril, le tableau de bord montre le pic de rattrapage après la relance de la requête (environ 45 s en médiane, puis retour à la normale en moins d'une minute), et aucun événement rejeté par le watermark de 20 minutes. La mémoire d'état de la requête du mandat reste autour de 25 lignes, avec un pic pendant le rattrapage. La courbe de demande du 27 avril (figure `27_02_v2_demande_continue_malgre_panne.png`) ne présente aucun trou pendant la panne : le tableau de bord permet de vérifier visuellement la reprise (section 8.5).
+
+### 9.4 Reproduire le tableau de bord
+
+```powershell
+docker compose exec spark python3 07_initialiser_elastic.py      # crée les 5 index (mapping strict)
+.\tableau\kibana\preparer_kibana.ps1 -Source reel                # alias, fuseau, 5 vues de données
+.\tableau\kibana\importer_kibana.ps1                             # importe les 2 tableaux de bord
+```
+
+Puis ouvrir <http://localhost:5601> › Dashboards. Le détail est dans `tableau/kibana/README_kibana.md`. Après une modification dans Kibana, `exporter_kibana.ps1` met à jour `tableau_de_bord.ndjson`.
+
+### 9.5 Limites
+
+- **`tableau/app.py` n'est pas complété** : le tableau de bord Streamlit est remplacé par Kibana, conformément à la recommandation du professeur. La reproductibilité passe par l'export `.ndjson` et les scripts ci-dessus.
+- **Cliquer sur une valeur crée un filtre** qui s'applique à tout le tableau de bord. Pendant la démonstration, il faut éviter ces clics, ou supprimer le filtre.
+- **Le réglage du fuseau** est conservé dans le volume Elasticsearch. Il est perdu après un `docker compose down -v`, mais `preparer_kibana.ps1` le rétablit.
+- **Les seuils de ralentissement** ne sont pas des alertes automatiques : V3 et V4 les rendent visibles, mais aucune notification n'est envoyée. Kibana permettrait d'ajouter une règle d'alerte (par exemple, plus de 50 % de courses lentes dans un secteur pendant une fenêtre).
 
 ---
 
