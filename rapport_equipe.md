@@ -292,7 +292,7 @@ return agregat_qualite_classification(courses, modele, args.watermark)
 
 ## 8. Évaluation du pipeline
 
-Les sous-sections 8.1 à 8.4 sont la contribution de P3 ; les sous-sections 8.5 à 8.8 sont celle de Sabra El Hajjaji.
+Les sous-sections 8.1 à 8.4 sont la contribution de P3 ; les sous-sections 8.5 à 8.8 sont celles de Sabra El Hajjaji.
 
 ### 8.1 Validation des indicateurs métier (TODO 2)
 
