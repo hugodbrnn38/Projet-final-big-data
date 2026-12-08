@@ -1,0 +1,1200 @@
+
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage[letterpaper,margin=2cm]{geometry}
+\usepackage{array,booktabs,longtable,graphicx,xcolor}
+\usepackage{fvextra}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{bleu}{HTML}{19344B}
+\definecolor{fond}{HTML}{F1F5F8}
+\hypersetup{pdftitle={Une plateforme de VTC en temps réel},pdfauthor={Équipe 6 — UQO}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.12}
+\newcommand{\legende}[1]{{\small\itshape #1\par}}
+\begin{document}
+\begin{titlepage}
+\centering
+\vspace*{2.0cm}
+{\large Université du Québec en Outaouais\par}
+Département d’informatique et d’ingénierie\par
+\vspace{2.15cm}
+{\Huge\bfseries\color{bleu} Une plateforme de VTC\\ en temps réel\par}
+\vspace{0.55cm}
+{\Large Rapport de projet\par}
+{\large Mandat M6 — Qualité de service\par}
+\vspace{1.3cm}
+\textbf{INF6303 — Techniques d’analyse des mégadonnées}\par
+Travail présenté à Ndah Daniel Yapi, Ph. D.\par
+\vspace{1.1cm}
+\textbf{Équipe 6}\par
+Agouanet Franklin Platini\\
+Deberne Hugo\\
+El Hajjaji Sabra\\
+Kanjiep Kepgnou Mikael\\
+Kapawa Gaston Raphaël\par
+\vfill
+Automne 2026
+\end{titlepage}
+\tableofcontents
+\clearpage
+
+
+\section{Introduction}
+
+Une plateforme de véhicules de transport avec chauffeur (VTC) doit pouvoir suivre sa demande, ses revenus et la qualité du service à mesure que les courses se terminent. Dans la région de Gatineau–Ottawa, l’exploitant souhaite notamment repérer les secteurs où les déplacements ralentissent. Une vue en temps réel permet de détecter ces variations au cours de la journée. L’historique sert à les comparer et à entraîner un modèle de prédiction.\par
+
+Le \textbf{mandat M6} porte sur la qualité de service. Une course est dite lente si sa vitesse moyenne est \textbf{strictement inférieure à 15 km/h}. L’indicateur en continu calcule, par secteur de départ, la durée moyenne, la vitesse moyenne et la part des courses lentes. Le modèle estime la classe lente à partir des variables supposées disponibles à la prise en charge. L’évaluation expérimentale approfondit la gestion des événements en retard par le \emph{watermark}.\par
+
+L’étude repose sur des courses simulées d’avril 2026 fournies avec l’énoncé. L’historique du \textbf{1er au 23 avril} sert au nettoyage, aux analyses en lots et à l’apprentissage. Les courses du \textbf{24 au 30 avril} servent aux rejeux de démonstration. Le rapport décrit d’abord l’architecture, l’ingestion et la qualité des données (sections 2 à 4), puis les indicateurs, les analyses SQL et le modèle (sections 5 à 7). Il présente enfin les essais de fiabilité, le tableau de bord et les limites du déploiement (sections 8 à 10).\par
+
+\section{Architecture}
+
+La plateforme traite les courses de VTC de Gatineau–Ottawa selon deux usages. En continu, elle suit l’activité et la qualité du service à mesure que les courses se terminent. En lots, elle exploite l’historique pour analyser les déplacements et entraîner le modèle du mandat M6, qui prédit si une course sera lente. Docker Compose réunit les services et leurs configurations pour que les membres de l’équipe puissent recréer l’environnement sur leur machine.\par
+
+
+\begin{center}
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw=bleu!65,fill=fond,rounded corners=3pt,align=center,
+    minimum height=1.02cm,minimum width=4.4cm,font=\small},
+  node distance=1.35cm and 1cm,
+  act/.style={-{Latex[length=2mm]},draw=bleu}]
+\node[box] (csv) {\textbf{Fichier CSV}\\Données des courses};
+\node[box,right=of csv] (prod) {\textbf{Producteur Python}\\Lecture et messages JSON};
+\node[box,right=of prod] (kafka) {\textbf{Kafka : topic courses}\\Publication et rejeu};
+\node[box,below=of csv] (arch) {\textbf{Spark : archivage}\\HDFS brut et nettoyé};
+\node[box,below=of prod] (flux) {\textbf{Spark : indicateurs}\\Flux M6 et modèle};
+\node[box,below=of kafka] (elastic) {\textbf{Elasticsearch}\\Index des agrégats};
+\node[box,below=of arch] (sql) {\textbf{Spark SQL et MLlib}\\Analyses et entraînement};
+\node[box,below=of elastic] (kibana) {\textbf{Kibana}\\Tableaux de bord};
+\draw[act] (csv) -- (prod);
+\draw[act] (prod) -- (kafka);
+\coordinate (rejeu) at ([yshift=-5mm]kafka.south);
+\draw[draw=bleu] (kafka.south) -- (rejeu);
+\draw[act] (rejeu) -| (arch.north);
+\draw[act] (rejeu) -| (flux.north);
+\draw[act] (arch) -- (sql);
+\draw[act] (flux) -- (elastic);
+\draw[act] (elastic) -- (kibana);
+\draw[act,dashed] (sql.east) -| node[pos=.23,below,font=\scriptsize,align=center]
+  {Modèle chargé depuis HDFS} (flux.south);
+\end{tikzpicture}}
+\end{center}
+
+
+\legende{Figure 2.1 — Trajet des courses depuis le fichier source jusqu’au stockage historique et au tableau de bord. Le lien en pointillé représente le chargement du modèle MLlib entraîné dans la branche historique.}
+
+Kafka découple le producteur des traitements Spark. L’archivage conserve à la fois les messages d’origine pour l’analyse des anomalies et les courses nettoyées pour Spark SQL et MLlib. La voie en continu applique les mêmes règles de nettoyage avant de calculer les agrégats. Elasticsearch indexe les résultats agrégés. Kibana interroge ces index pour afficher les indicateurs et filtrer par période ou secteur. La trousse utilisait MongoDB et Streamlit pour ces deux rôles. La migration est décrite à la section 5.5.\par
+
+Le projet présente une organisation de type \textbf{Lambda}, avec une voie en continu pour la consultation et une voie en lots pour les analyses et l’apprentissage. Le rejeu de Kafka reprend un principe de \textbf{Kappa}. Quand les règles de nettoyage changent, la zone nettoyée peut être reconstruite à partir des mêmes messages. La section 4 décrit le rejeu effectué avec les règles de l’équipe.\par
+
+\section{Ingestion et stockage}
+
+\subsection*{3.1 Chargement de l’historique}
+
+Le producteur Python lit le fichier fourni et publie une course par message JSON dans le topic \texttt{courses}. Le chargement historique retient les courses dont l’heure de fin est comprise entre le 1er avril 2026 inclus et le 24 avril exclu. Sur les 2 060 876 lignes du fichier vérifié, le producteur a publié \textbf{1 570 915 messages} en \textbf{30,3 s}. Son journal annonce un débit de \textbf{51 881 messages/s}, qui mesure la publication vers Kafka. L’archivage Spark se poursuit après la fin de la publication.\par
+
+Lors du premier démarrage, Spark a tenté de lire \texttt{courses} avant sa création et a renvoyé \texttt{UnknownTopicOrPartitionException}. La procédure crée désormais le topic avant de démarrer l’archivage. Le script \texttt{pipeline.ps1} sépare l’initialisation des services, le chargement historique et le rejeu de démonstration. Pour l’historique, il vérifie que le topic est vide avant d’exécuter le producteur, afin d’éviter une republication accidentelle sur un environnement déjà utilisé.\par
+
+\subsection*{3.2 Clé Kafka et répartition mesurée}
+
+Le topic comporte six partitions. La clé \texttt{zone\_\allowbreak{}depart} permet de regrouper les courses d’une même zone de départ dans une même partition. Le regroupement donne un ordre au sein de la partition selon la publication. L’heure de fin reste la référence du calcul des fenêtres, notamment lorsque des courses arrivent en retard.\par
+
+\legende{Tableau 3.1 — Messages archivés par partition Kafka pour l’historique du 1er au 23 avril.}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.2873\linewidth}>{\raggedright\arraybackslash}p{0.2873\linewidth}>{\raggedright\arraybackslash}p{0.3563\linewidth}@{}}
+\toprule
+\textbf{Partition} & \textbf{Messages} & \textbf{Part du total} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Partition} & \textbf{Messages} & \textbf{Part du total} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+0 & 159 996 & 10,2 \% \\
+1 & 527 852 & 33,6 \% \\
+2 & 183 478 & 11,7 \% \\
+3 & 286 922 & 18,3 \% \\
+4 & 231 103 & 14,7 \% \\
+5 & 181 564 & 11,6 \% \\
+\textbf{Total} & \textbf{1 570 915} & \textbf{100 \%} \\
+\end{longtable}
+}
+
+Les parts individuelles sont arrondies. Avec une distribution uniforme, chaque partition recevrait environ 16,7 \% des messages. La partition 1 en reçoit 33,6 \%, environ 3,3 fois le volume de la partition 0. Ce résultat met en évidence le compromis de la clé choisie. Elle regroupe les courses par zone, mais une partition plus chargée peut limiter le parallélisme effectif. Le comptage a été réalisé dans HDFS à partir de la colonne \texttt{partition} conservée dans la zone brute.\par
+
+\subsection*{3.3 Organisation de HDFS}
+
+La zone \texttt{/\allowbreak{}projet/\allowbreak{}brute} conserve le JSON reçu, la clé Kafka, le numéro de partition, l’offset et l’horodatage Kafka. Les fichiers sont organisés par date de réception, qui correspond au jour de publication pendant le rejeu. La zone \texttt{/\allowbreak{}projet/\allowbreak{}nettoyee} contient les colonnes typées après application des règles de qualité. Ses fichiers sont organisés par date de fin de course pour les analyses par période. Chaque requête d’archivage possède un checkpoint distinct. Le rejeu du nettoyé décrit en section 4 conserve ainsi le checkpoint de la zone brute.\par
+
+Le comptage PySpark a retrouvé \textbf{1 570 915 lignes} dans la zone brute, soit le même nombre que dans le journal du producteur. Le résultat \texttt{zone\_\allowbreak{}brute\_\allowbreak{}messages} dans \texttt{resultats/\allowbreak{}analyse\_\allowbreak{}lots.json} confirme ce total.\par
+
+\subsection*{3.4 Documents Elasticsearch et écritures idempotentes}
+
+La collection \texttt{indicateurs\_\allowbreak{}15min} contient un document par début de fenêtre. La collection \texttt{indicateur\_\allowbreak{}mandat} contient un document par couple début de fenêtre et secteur. Spark génère un identifiant \texttt{\_\allowbreak{}id} stable à partir de ces champs. L’opération d’indexation Elasticsearch crée le document à la première écriture et le remplace lors des écritures suivantes sous le même identifiant. Si un micro-lot est retraité, le même agrégat cible le même document. Cette propriété évite la duplication des documents d’agrégats lors d’une réécriture. Deux événements identiques publiés dans Kafka peuvent toutefois contribuer deux fois au calcul, comme expliqué en section 4.\par
+
+\section{Qualité des données}
+
+\subsection*{4.1 Anomalies observées et règles retenues}
+
+La qualité a été évaluée sur la zone brute de HDFS, qui conserve les 1 570 915 messages de l'historique tels que reçus (programme \texttt{04\_\allowbreak{}analyse\_\allowbreak{}lots.py}, TODO 4). Les conditions d'anomalie sont définies une seule fois, dans la fonction \texttt{anomalies()} de \texttt{commun.py} : le programme 04 s'en sert pour les compter et la fonction \texttt{nettoyer()} (TODO 1) pour les traiter, ce qui garantit que le diagnostic et le traitement ne divergent pas.\par
+
+Aucun doublon et aucun code hors de son domaine (zones, vendeur, type de paiement) n'ont été trouvés. Les 31 285 tarifs nuls correspondent exactement aux courses « sans frais » et sont légitimes. Le tableau 4.1 présente les six règles retenues, numérotées comme dans la fonction \texttt{nettoyer()}, avec le nombre de messages concernés.\par
+
+\legende{Tableau 4.1 – Règles de qualité et anomalies mesurées dans la zone brute (1 570 915 messages)}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1263\linewidth}>{\raggedright\arraybackslash}p{0.2653\linewidth}>{\raggedright\arraybackslash}p{0.1263\linewidth}>{\raggedright\arraybackslash}p{0.1263\linewidth}>{\raggedright\arraybackslash}p{0.2407\linewidth}@{}}
+\toprule
+\textbf{Règle} & \textbf{Anomalie} & \textbf{Cas} & \textbf{Part} & \textbf{Action} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Règle} & \textbf{Anomalie} & \textbf{Cas} & \textbf{Part} & \textbf{Action} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+R1 & Message illisible ou heure de fin absente & 0 & 0 \% & rejet \\
+R2 & Heure de début absente & 0 & 0 \% & rejet \\
+R3 & Durée négative (début après la fin) & 3 222 & 0,21 \% & rejet \\
+R3 & Durée supérieure à 4 h & 1 566 & 0,10 \% & rejet \\
+R4 & Montant négatif & 4 788 & 0,31 \% & correction : valeur absolue \\
+R5 & Distance nulle & 15 857 & 1,01 \% & correction : distance mise à \texttt{null} \\
+R5 & Distance supérieure à 100 km & 606 & 0,04 \% & correction : distance mise à \texttt{null} \\
+R6 & Nombre de passagers égal à 0 & 3 170 & 0,20 \% & correction : mis à \texttt{null} \\
+– & Nombre de passagers absent (déjà \texttt{null}) & 15 603 & 0,99 \% & aucune (remplacé par 1 dans le modèle) \\
+\end{longtable}
+}
+
+R1 et R2 ne détectent rien dans l'historique, mais elles sont conservées comme garde-fous pour le flux de démonstration. De même, le contrôle de vitesse de R5 (plus de 120 km/h) ne détecte aucun cas supplémentaire une fois les distances aberrantes neutralisées.\par
+
+Les règles suivent un principe unique : \textbf{si l'horodatage n'est pas fiable, la course est rejetée ; si seule une mesure est fausse, elle est neutralisée et la course est conservée.} L'heure de fin détermine la fenêtre à laquelle la course contribue ; une course aux horodatages contradictoires ne peut pas être placée dans le temps. À l'inverse, une course dont seule la distance est fausse a bien eu lieu et a rapporté un revenu.\par
+
+Les seuils découlent des distributions. Au-delà d'une heure, le nombre de courses décroît naturellement par tranche d'une heure (41 398, 1 738, 109, puis 6), puis se stabilise autour de 60 par heure jusqu'à 29 h : ce plateau artificiel justifie le seuil de \textbf{240 min}. Les distances décroissent jusqu'à 69 km, puis aucune n'apparaît avant 300 km, et les valeurs suivantes atteignent 8 998 km : le seuil de \textbf{100 km} se situe dans ce vide. Enfin, les 4 788 totaux négatifs vérifient tous |total| = |tarif| + pourboire + frais : ce sont des inversions de signe, et non des remboursements.\par
+
+La règle R5 est essentielle pour le mandat M6. Une distance nulle donnerait une vitesse de 0 km/h, donc une fausse course « lente ». Mise à \texttt{null}, la distance laisse la course dans les volumes et le revenu, mais l'exclut des vitesses et de la cible du modèle. Toutes les règles portent sur une course à la fois, sans état : elles s'appliquent à l'identique en continu (02, 03) et en lots (04, 05). La déduplication, qui exigerait un état en continu, est faite en lots (\texttt{dropDuplicates}).\par
+
+\subsection*{4.2 Effet du nettoyage sur les volumes}
+
+La zone nettoyée a été reconstruite en rejouant Kafka, après avoir effacé la zone nettoyée et son checkpoint. Elle contient \textbf{1 566 127 courses} : 4 788 ont été rejetées (0,305 \%), toutes pour une durée invalide. Ce nombre est égal, par coïncidence, à celui des montants négatifs, qui sont corrigés et non rejetés. Recalculé en lots sur la zone brute, le même nettoyage donne exactement le même volume (écart nul), ce qui confirme que le rejeu est complet et que les règles se comportent de la même façon en continu et en lots.\par
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/rejeu_requetes.png}
+
+\par\smallskip\legende{Figure 4.1 – Requêtes de l'archivage après le rejeu. La zone nettoyée a été reconstruite en six micro-lots (0 à 5) ; la zone brute, reprise à son checkpoint, n'a traité aucun message (NaN) et n'a donc pas été dupliquée.}
+
+\end{minipage}\end{center}
+
+À l'échelle d'un micro-lot (figure 4.2), le filtre des règles de rejet conserve 70 717 des 70 931 messages lus, soit 0,30 \% de rejets, conforme au taux global. Les corrections sont des projections qui ne suppriment aucune ligne.\par
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/microlot_nettoyage.png}
+
+\par\smallskip\legende{Figure 4.2 – Plan d'un micro-lot de la zone nettoyée : le filtre applique les rejets, la projection les corrections.}
+
+\end{minipage}\end{center}
+
+\textbf{Limites.} Les seuils, fixés sur avril 2026, rejetteraient à tort de vraies courses de plus de 4 h (pont fermé, tempête). Et un doublon publié pendant la démonstration serait pris en compte deux fois dans un agrégat du flux, puisque la déduplication n'est faite qu'en lots ; \texttt{dropDuplicatesWithinWatermark} le traiterait en continu, au prix d'un état supplémentaire.\par
+
+\section{Traitement en continu}
+
+\subsection*{5.1 Indicateurs de l’activité et du mandat M6}
+
+Le programme \texttt{03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py} lit les courses dans Kafka, les décode et applique le nettoyage commun. Les deux requêtes utilisent des fenêtres fixes de \textbf{15 minutes} définies par l’heure de fin de course (\texttt{fin}). Ce choix attribue l’événement à la période où la course s’est terminée, même si le producteur l’envoie plus tard. La fenêtre de 15 minutes permet de suivre les changements de rythme à l’intérieur d’une heure tout en regroupant plusieurs courses pour le calcul des moyennes.\par
+
+La requête globale calcule le nombre de courses, le revenu total, la distance moyenne et la durée moyenne. L’indicateur M6 ajoute un niveau géographique. Une jointure gauche en diffusion associe le flux à la petite table statique \texttt{zones.csv} sur \texttt{zone\_\allowbreak{}depart}. Le secteur de prise en charge indique où commence le service observé. Les courses dont la zone ne correspond à aucune entrée sont conservées sous \texttt{Inconnu}.\par
+
+\subsection*{5.2 Calcul de l’indicateur de qualité de service}
+
+Pour chaque secteur et fenêtre, M6 publie le nombre de courses, la durée moyenne, la vitesse moyenne et la part des courses lentes. La vitesse individuelle s’obtient en divisant la distance parcourue en kilomètres par la durée en heures. Une course est classée lente si sa vitesse est \textbf{strictement inférieure à 15 km/h}. Une course qui atteint exactement 15 km/h est classée dans l’autre catégorie.\par
+
+La durée moyenne utilise les durées strictement positives. La vitesse exige en plus une distance connue, finie et non négative après nettoyage. Le dénominateur de la part de courses lentes est le nombre de vitesses calculables. Par exemple, lorsqu’une distance est neutralisée par la règle R5, la course contribue encore au volume et, si sa durée est valide, à la durée moyenne. Elle sort du calcul de la vitesse et du pourcentage de courses lentes. Quand une fenêtre ne contient aucune vitesse calculable, ce pourcentage est enregistré comme valeur manquante (\texttt{null}). Les champs \texttt{nb\_\allowbreak{}vitesses\_\allowbreak{}valides} et \texttt{nb\_\allowbreak{}courses\_\allowbreak{}lentes} permettent de lire le pourcentage avec les effectifs qui le composent.\par
+
+\subsection*{5.3 Gestion des retards et publication}
+
+Le watermark est appliqué à \texttt{fin} et réglable avec \texttt{-\allowbreak{}-\allowbreak{}watermark}. La configuration initiale de \textbf{20 minutes} sert de point de départ pour conserver une marge face aux retards tout en bornant l’état conservé par Spark. L’expérience M6 de la section 8 doit comparer cette configuration à une autre sur un rejeu comparable, à partir des événements écartés et des effets sur les résultats.\par
+
+Les agrégats sont publiés en mode \texttt{update}. Lorsqu’un micro-lot modifie une fenêtre, Spark envoie les nouvelles valeurs à Elasticsearch avec la clé décrite en section 3. Le déclenchement configuré toutes les cinq secondes permet de publier les changements régulièrement. Les checkpoints HDFS conservent la progression et l’état de chaque requête. Un nom d’exécution distinct permet de comparer plusieurs watermarks avec leurs propres checkpoints et index Elasticsearch. L’application du modèle au flux est décrite à la section 5.4.\par
+
+\subsection*{5.4 Intégration du modèle au flux (P3 — TODO 3)}
+
+Le modèle retenu par P4 (section 7) a été chargé depuis \texttt{hdfs:/\allowbreak{}/\allowbreak{}namenode:9000/\allowbreak{}projet/\allowbreak{}modeles/\allowbreak{}M6}. Le \texttt{PipelineModel} comprend un \texttt{OneHotEncoderModel}, un \texttt{VectorAssembler} et un \texttt{DecisionTreeClassificationModel} de profondeur 8, comportant 93 nœuds et utilisant 104 caractéristiques. Le programme 03, lancé avec \texttt{-\allowbreak{}-\allowbreak{}modele}, applique la fonction \texttt{agregat\_\allowbreak{}qualite\_\allowbreak{}classification} au flux nettoyé. Les courses sans vitesse exploitable sont exclues de l'évaluation. La requête agrège la cible réelle, la prédiction et leur concordance par fenêtre de 15 minutes.\par
+
+\subsection*{5.5 Migration de la couche de consultation (P3)}
+
+Dans l’implémentation finale, Elasticsearch 8.17.4 et Kibana remplissent les rôles attribués à MongoDB et Streamlit dans la trousse initiale. Kafka, Spark et HDFS conservent leurs rôles. Le script \texttt{07\_\allowbreak{}initialiser\_\allowbreak{}elastic.py} initialise les indices et leurs mappings ; \texttt{commun.py} centralise les écritures, et \texttt{03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py} publie les agrégats en mode \texttt{update} avec \texttt{foreachBatch}. Les identifiants déterministes, calculés à partir des clés métier, limitent les duplications de documents lors des réécritures. Chaque requête conserve son checkpoint HDFS.\par
+
+Les cinq indices sont \texttt{indicateurs\_\allowbreak{}15min}, \texttt{indicateur\_\allowbreak{}mandat}, \texttt{erreur\_\allowbreak{}modele}, \texttt{latence} et \texttt{progression}. Les essais de watermark utilisent des indices suffixés et des checkpoints distincts, sans modifier les résultats du pipeline principal. La section 9 présente l’export Kibana et la procédure de reproduction des tableaux de bord.\par
+
+\section{Analyses en lots}
+
+Les requêtes portent sur la zone nettoyée, dédupliquée sur \texttt{course\_\allowbreak{}id}, jointe à la table des zones. La part des courses lentes (moins de 15 km/h) est calculée sur les courses dont la vitesse est connue, selon la même définition que l'indicateur M6 en continu. La requête 1, fournie, montre que les zones les plus rentables sont au centre d'Ottawa (Centre-ville : 164 668 courses, 3,34 M\$). Les requêtes 2 et 3, conçues pour M6, cherchent \textbf{où}, \textbf{quand} et \textbf{sur quels trajets} le service ralentit. Leur code figure à l'annexe C.\par
+
+\subsection*{6.1 Requête 2 : où et quand le service ralentit-il ?}
+
+La requête calcule, par secteur de départ et par période, la vitesse moyenne et la part des courses lentes. Le tableau 6.1 compare la pointe du soir en semaine (15 h à 19 h) au reste de la semaine ; la pointe du matin donne des valeurs presque identiques.\par
+
+\legende{Tableau 6.1 – Part des courses lentes et vitesse moyenne par secteur de départ}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1600\linewidth}>{\raggedright\arraybackslash}p{0.3152\linewidth}>{\raggedright\arraybackslash}p{0.2728\linewidth}>{\raggedright\arraybackslash}p{0.1600\linewidth}@{}}
+\toprule
+\textbf{Secteur} & \textbf{Pointe du soir} & \textbf{Hors pointe} & \textbf{Facteur} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Secteur} & \textbf{Pointe du soir} & \textbf{Hors pointe} & \textbf{Facteur} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Ottawa-Centre & 65,7 \% (13,9 km/h) & 23,8 \% (18,6 km/h) & \ensuremath{\times} 2,8 \\
+Hull & 60,5 \% (14,5 km/h) & 16,9 \% (19,7 km/h) & \ensuremath{\times} 3,6 \\
+Gatineau & 25,9 \% (18,1 km/h) & 7,4 \% (24,7 km/h) & \ensuremath{\times} 3,5 \\
+Ottawa-Ouest & 21,4 \% (18,7 km/h) & 7,3 \% (25,9 km/h) & \ensuremath{\times} 2,9 \\
+Ottawa-Est & 19,7 \% (18,9 km/h) & 5,4 \% (26,0 km/h) & \ensuremath{\times} 3,6 \\
+Aéroport & 17,6 \% (19,2 km/h) & 7,3 \% (26,8 km/h) & \ensuremath{\times} 2,4 \\
+\end{longtable}
+}
+
+Les ralentissements se concentrent dans les deux centres-villes : en pointe, deux courses sur trois partant d'Ottawa-Centre sont lentes, et la vitesse moyenne y passe sous le seuil de 15 km/h. Partout, la pointe multiplie la part des courses lentes par 2,4 à 3,6. La fin de semaine se comporte comme la semaine hors pointe (23,9 \% contre 23,8 \% à Ottawa-Centre) : ce sont les déplacements domicile-travail qui causent les ralentissements. Pour l'indicateur en continu, ces valeurs servent de référence : 65 \% de courses lentes à Ottawa-Centre est normal à 17 h, mais anormal un samedi.\par
+
+\subsection*{6.2 Requête 3 : les traversées entre Gatineau et Ottawa sont-elles plus lentes ?}
+
+La région est coupée par la rivière des Outaouais. La requête rattache chaque zone à sa province d'après son secteur, à l'aide de deux jointures avec la table des zones (départ et arrivée), puis compare quatre types de trajets en pointe et hors pointe (tableau 6.2).\par
+
+\legende{Tableau 6.2 – Types de trajets en pointe (semaine, 7 h-10 h et 15 h-19 h) et hors pointe (reste du temps)}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1288\linewidth}>{\raggedright\arraybackslash}p{0.0879\linewidth}>{\raggedright\arraybackslash}p{0.1090\linewidth}>{\raggedright\arraybackslash}p{0.2326\linewidth}>{\raggedright\arraybackslash}p{0.3267\linewidth}@{}}
+\toprule
+\textbf{Trajet} & \textbf{Courses} & \textbf{Distance moy.} & \textbf{Durée hors pointe \ensuremath{\rightarrow} pointe} & \textbf{Courses lentes hors pointe \ensuremath{\rightarrow} pointe} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Trajet} & \textbf{Courses} & \textbf{Distance moy.} & \textbf{Durée hors pointe \ensuremath{\rightarrow} pointe} & \textbf{Courses lentes hors pointe \ensuremath{\rightarrow} pointe} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Gatineau vers Ottawa & 316 602 & 8,3 km & 20,4 \ensuremath{\rightarrow} 28,4 min & 8,2 \% \ensuremath{\rightarrow} 38,0 \% (\ensuremath{\times} 4,6) \\
+Ottawa vers Gatineau & 262 082 & 7,9 km & 20,2 \ensuremath{\rightarrow} 27,8 min & 9,8 \% \ensuremath{\rightarrow} 43,4 \% (\ensuremath{\times} 4,4) \\
+Interne au Québec & 314 948 & 6,0 km & 15,3 \ensuremath{\rightarrow} 21,1 min & 14,7 \% \ensuremath{\rightarrow} 41,5 \% (\ensuremath{\times} 2,8) \\
+Interne à l'Ontario & 644 515 & 4,9 km & 13,5 \ensuremath{\rightarrow} 18,2 min & 23,0 \% \ensuremath{\rightarrow} 57,1 \% (\ensuremath{\times} 2,5) \\
+\end{longtable}
+}
+
+Les traversées sont les trajets les plus pénalisés par la pointe : pour la même distance, elles durent 8 minutes de plus et leur part de courses lentes est multipliée par plus de quatre, contre moins de trois pour les trajets internes. Hors pointe, au contraire, ce sont les trajets les plus fluides. Les ponts forment donc un goulot d'étranglement propre aux heures de pointe, sur des trajets qui représentent 38 \% de l'activité. Le passage d'une province à l'autre serait une variable utile pour le modèle de la section 7. Les trajets internes à l'Ontario restent les plus lents dans l'absolu (57,1 \%), car ils sont courts et concentrés dans Ottawa-Centre.\par
+
+\textbf{Limites.} La vitesse moyenne donne le même poids à toutes les courses, quelle que soit leur longueur. Les périodes reposent sur l'heure de prise en charge. Enfin, le pont réellement emprunté n'est pas connu.\par
+
+\subsection*{6.3 Analyse du plan d'exécution de la requête 3}
+
+Le plan physique (\texttt{explain("formatted")}, fichier \texttt{resultats/\allowbreak{}plan\_\allowbreak{}requete3.txt}) se résume en quatre étapes, séparées par des échanges de données entre partitions (\emph{shuffles}).\par
+
+\legende{Tableau 6.3 – Étapes du plan d'exécution de la requête 3}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.0978\linewidth}>{\raggedright\arraybackslash}p{0.2310\linewidth}>{\raggedright\arraybackslash}p{0.4426\linewidth}>{\raggedright\arraybackslash}p{0.1366\linewidth}@{}}
+\toprule
+\textbf{Étape} & \textbf{Opérateurs Spark} & \textbf{Ce qui se passe} & \textbf{Volume} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Étape} & \textbf{Opérateurs Spark} & \textbf{Ce qui se passe} & \textbf{Volume} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+1. Lecture & \texttt{Scan json} & Lecture de la zone nettoyée : seules 6 des 15 colonnes sont lues & 1,57 M lignes \\
+2. Déduplication & \texttt{HashAggregate} \ensuremath{\rightarrow} \texttt{Exchange} \ensuremath{\rightarrow} \texttt{HashAggregate} & Les lignes sont regroupées par \texttt{course\_\allowbreak{}id} pour éliminer les doublons : \textbf{c'est le shuffle le plus coûteux} & 143,4 MiB échangés \\
+3. Jointures & 2 \ensuremath{\times} \texttt{BroadcastHashJoin} & La table des zones est copiée vers chaque tâche ; les courses ne sont pas déplacées & 47 zones diffusées une seule fois \\
+4. Agrégation & \texttt{HashAggregate} \ensuremath{\rightarrow} \texttt{Exchange} \ensuremath{\rightarrow} \texttt{HashAggregate} & Des moyennes partielles par partition, puis combinées & 64 lignes, 8,5 KiB échangés \ensuremath{\rightarrow} 8 lignes \\
+\end{longtable}
+}
+
+Quatre optimisations de Spark ressortent :\par
+
+\begin{itemize}
+
+\item \textbf{Élagage des colonnes.} Le lecteur JSON ne garde que les colonnes utiles à la requête.
+
+\item \textbf{Jointure par diffusion réutilisée.} La table des zones est diffusée une seule fois ; la seconde jointure réutilise cette diffusion (\texttt{ReusedExchange}) au lieu de la recalculer.
+
+\item \textbf{Poussée des prédicats.} La condition « province connue », écrite après les jointures, est appliquée dès la lecture de \texttt{zones.csv} : seules 47 zones sont diffusées, au lieu de 49 dans la requête 1.
+
+\item \textbf{Agrégation en deux phases.} Grâce aux moyennes partielles, 1,57 million de lignes se réduisent à 64 avant d'être échangées.
+
+\end{itemize}
+
+Le point faible est la déduplication : elle déplace 143 MiB alors que l'historique ne contient aucun doublon, et chaque requête la refait. Mettre en cache la table dédupliquée, ou l'écrire une fois pour toutes en Parquet (format en colonnes, à lecture vectorisée), réduirait fortement ce coût.\par
+
+\section{Modèle de prédiction}
+
+La cible du mandat M6 est binaire : une course est lente (\texttt{cible = 1}) lorsque sa vitesse est strictement inférieure à 15 km/h. Le modèle n'utilise que ce qui est connu à la prise en charge, soit les variables de \texttt{caracteristiques()} : distance du trajet, heure et jour de la prise en charge, nombre de passagers (1 si la valeur a été neutralisée) et zones de départ et d'arrivée. La durée, le tarif, le pourboire, les frais, le total, le type de paiement et la vitesse ne sont pas des variables : la vitesse sert seulement à construire l'étiquette, une fois la course terminée.\par
+
+\subsection*{7.1 Protocole, sans fuite}
+
+Les courses viennent de la zone nettoyée, dédupliquées sur \texttt{course\_\allowbreak{}id}, avec une distance exploitable et une durée d'au plus 180 minutes, comme le prévoit le programme fourni. Le découpage suit l'heure de fin, le temps de l'événement :\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1334\linewidth}>{\raggedright\arraybackslash}p{0.3843\linewidth}>{\raggedright\arraybackslash}p{0.1334\linewidth}>{\raggedright\arraybackslash}p{0.2569\linewidth}@{}}
+\toprule
+\textbf{Jeu} & \textbf{Période observée} & \textbf{Courses} & \textbf{Part de courses lentes} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Jeu} & \textbf{Période observée} & \textbf{Courses} & \textbf{Part de courses lentes} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Entraînement & 1er avril 00:02 au 16 avril 23:59 & 1 066 315 & 26,38 \% \\
+Test & 17 avril 00:00 au 23 avril 23:59 & 483 291 & 26,41 \% \\
+\end{longtable}
+}
+
+La dernière course d'entraînement se termine le 16 avril à 23:59:59 et la première du test le 17 avril à 00:00:01. Aucun \texttt{course\_\allowbreak{}id} n'est présent dans les deux jeux. Le seuil de décision de chaque modèle est choisi sur l'entraînement, en maximisant le F1 de la classe lente ; le test n'est lu qu'ensuite, une seule fois.\par
+
+\subsection*{7.2 Comparaison}
+
+La référence prédit toujours la classe majoritaire, ici « non lente ». Elle obtient 73,59 \% d'exactitude et un F1 nul sur la classe lente : elle n'annonce jamais le cas qui intéresse le mandat. Les trois modèles MLlib sont une régression logistique (fournie), un arbre de décision et une forêt de 40 arbres. Les hyperparamètres des arbres (profondeur 8, graine 6) ont été fixés avant de lire le test.\par
+
+\legende{Tableau 7.1 – Métriques sur le test du 17 au 23 avril}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.2241\linewidth}>{\raggedright\arraybackslash}p{0.1178\linewidth}>{\raggedright\arraybackslash}p{0.1578\linewidth}>{\raggedright\arraybackslash}p{0.1338\linewidth}>{\raggedright\arraybackslash}p{0.1143\linewidth}>{\raggedright\arraybackslash}p{0.1143\linewidth}@{}}
+\toprule
+\textbf{Modèle} & \textbf{Exactitude} & \textbf{Précision lente} & \textbf{Rappel lente} & \textbf{F1 lente} & \textbf{AUC} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Modèle} & \textbf{Exactitude} & \textbf{Précision lente} & \textbf{Rappel lente} & \textbf{F1 lente} & \textbf{AUC} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Classe majoritaire & 0,7359 & 0,0000 & 0,0000 & 0,0000 & — \\
+Régression logistique (seuil 0,33) & 0,6955 & 0,4532 & 0,7406 & 0,5623 & 0,7890 \\
+\textbf{Arbre de décision (seuil 0,35)} & \textbf{0,8393} & \textbf{0,7107} & 0,6605 & \textbf{0,6847} & 0,6752 \\
+Forêt aléatoire (seuil 0,24) & 0,7826 & 0,5779 & 0,6556 & 0,6143 & \textbf{0,8280} \\
+\end{longtable}
+}
+
+L'arbre est retenu. C'est lui qui a le meilleur F1 sur la classe lente, la meilleure exactitude et la meilleure précision. Sur 483 291 courses de test, il reconnaît 84 302 des 127 631 courses lentes et en annonce 34 319 à tort. La régression logistique en rappelle davantage (0,7406), mais plus d'une annonce sur deux est fausse. La forêt a le meilleur AUC : elle classe mieux les courses, sans pour autant mieux décider au seuil qui maximise le F1.\par
+
+\textbf{Limites.} Le seuil est réglé sur l'entraînement et le modèle est choisi sur le test : l'estimation est celle du protocole du projet, pas celle d'un troisième jeu de données. La distance archivée est traitée comme la distance connue à la commande. Les courses dont la distance a été mise à \texttt{null} par le nettoyage n'ont pas d'étiquette et sont écartées, à l'entraînement comme dans le flux.\par
+
+\subsection*{7.3 Intégration et contrôle du modèle dans le flux}
+
+Le pipeline (encodage des zones, assemblage du vecteur, arbre) est dans HDFS : \texttt{hdfs:/\allowbreak{}/\allowbreak{}namenode:9000/\allowbreak{}projet/\allowbreak{}modeles/\allowbreak{}M6}. Il a été rechargé et appliqué à un micro-lot en Structured Streaming : 200 prédictions, puis 5 fenêtres qui retrouvent ces 200 courses. P3 a intégré ce calcul dans \texttt{erreur\_\allowbreak{}du\_\allowbreak{}modele} (\texttt{03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py}). La section 8.2 présente le contrôle réalisé sur un autre échantillon.\par
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+from commun import agregat_qualite_classification
+return agregat_qualite_classification(courses, modele, args.watermark)
+\end{Verbatim}
+
+\texttt{courses} doit être le flux déjà nettoyé, sans watermark. La fonction pose le watermark sur \texttt{fin}, applique les mêmes variables qu'à l'entraînement et écrit \texttt{debut}, \texttt{nb\_\allowbreak{}courses}, \texttt{cible\_\allowbreak{}reelle\_\allowbreak{}moy}, \texttt{prediction\_\allowbreak{}moy} et \texttt{exactitude}. Une prédiction de 1,0 annonce une course lente. Les courses sans distance exploitable ne sont pas prédites.\par
+
+\section{Évaluation du pipeline}
+
+Les deux séries d’essais sont distinctes. P3 a validé la conformité des agrégats et fait un premier essai sur les retards. P5 a testé la reprise du flux, puis comparé cinq réglages du watermark. L’annexe J présente les protocoles complets, les tableaux de détail et les limites de mesure.\par
+
+\subsection*{8.1 Validation de l’indicateur M6}
+
+Sur un rejeu de 1 000 messages du 1er avril, HDFS a conservé 996 courses après nettoyage, dont 988 avec une vitesse calculable. Parmi celles-ci, 107 sont lentes (10,83 \%). P3 a recalculé depuis HDFS les agrégats à l’aide du référentiel des zones et les a comparés aux documents Elasticsearch. Les \textbf{39 documents et les 351 valeurs comparées concordent}, sans doublon de clé. L’essai vérifie le calcul sur cet échantillon (détails sous \texttt{resultats/\allowbreak{}validation\_\allowbreak{}P3/\allowbreak{}C3/\allowbreak{}}).\par
+
+\subsection*{8.2 Contrôle du modèle en continu}
+
+Sur les 988 courses évaluables du même rejeu, l’exactitude pondérée par fenêtre est de \textbf{92,31 \%}. La période appartient à l’historique d’entraînement. Ce chiffre confirme que le modèle est chargé et appliqué dans le flux. Son évaluation sur une période distincte figure à la section 7.\par
+
+\subsection*{8.3 Premier essai sur le watermark}
+
+P3 a soumis un même rejeu de \textbf{2 000 messages} à deux requêtes isolées, réglées à 5 et 20 minutes. La requête M6 signale \textbf{11 lignes rejetées} à 5 minutes et aucune à 20 minutes. L’état maximal passe de 24 à 33 lignes. Le compteur Spark indique des lignes rejetées par l’opérateur. L’expérience détaillée de P5 mesure aussi les écarts de comptage en courses à partir de HDFS.\par
+
+\subsection*{8.4 Contrôle de bout en bout}
+
+Le programme \texttt{06\_\allowbreak{}controle\_\allowbreak{}pipeline.py} rapproche les comptages de Kafka, des zones HDFS et des index Elasticsearch. Le contrôle initial de P3 concerne un rejeu limité. Les essais suivants disposent de leurs propres index et, selon l’exécution, de leur propre période de comparaison. Les résultats des deux séries d’essais sont interprétés dans ces périmètres.\par
+
+\subsection*{8.5 Reprise après interruption}
+
+Le 27 avril a été rejoué à une accélération de 60, avec 2 \% de retards configurés. L’équipe a arrêté la requête \texttt{03} pendant \textbf{1 min 45 s} en laissant tourner le producteur, puis l’a relancée avec le même checkpoint. Sur 72 025 messages publiés, HDFS a conservé \textbf{71 808 courses nettoyées et distinctes}. Elasticsearch totalise aussi \textbf{71 808 courses} sur cette journée, avec \textbf{zéro écart}. Le checkpoint permet de reprendre le traitement des messages en attente et les identifiants stables permettent de réécrire un agrégat sous la même clé. La figure 9.4 montre le pic de latence au rattrapage.\par
+
+\subsection*{8.6 Expérience approfondie M6}
+
+P5 a rejoué la même période du \textbf{29 avril, de 6 h à 10 h}, avec une graine fixe, une accélération de 120 et 20 \% de retards configurés jusqu’à 30 minutes. Les cinq exécutions utilisent des checkpoints et index distincts. La référence HDFS contient \textbf{14 556 courses distinctes et nettoyées} sur la période. Les résultats proviennent de \texttt{resultats/\allowbreak{}watermark\_\allowbreak{}P5.csv}.\par
+
+\legende{Tableau 8.1 — Complétude et état maximal de l’indicateur M6 selon le watermark.}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1269\linewidth}>{\raggedright\arraybackslash}p{0.1840\linewidth}>{\raggedright\arraybackslash}p{0.1808\linewidth}>{\raggedright\arraybackslash}p{0.1662\linewidth}>{\raggedright\arraybackslash}p{0.2271\linewidth}@{}}
+\toprule
+\textbf{Watermark} & \textbf{Courses comptées} & \textbf{Courses manquantes} & \textbf{Part manquante} & \textbf{État maximal M6 (lignes)} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Watermark} & \textbf{Courses comptées} & \textbf{Courses manquantes} & \textbf{Part manquante} & \textbf{État maximal M6 (lignes)} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+2 min & 13 810 & 746 & 5,13 \% & 20 \\
+5 min & 14 221 & 335 & 2,30 \% & 20 \\
+10 min & 14 419 & 137 & 0,94 \% & 30 \\
+20 min & 14 556 & 0 & 0,00 \% & 30 \\
+30 min & 14 556 & 0 & 0,00 \% & 40 \\
+\end{longtable}
+}
+
+\textbf{20 minutes} est le plus petit réglage testé qui atteint la référence dans cet essai. Le passage à 30 minutes conserve davantage d’état sans ajouter de course au comptage. La tolérance dépend aussi de la position de la course dans sa fenêtre de 15 minutes et de la progression du watermark entre les micro-lots. Ces résultats décrivent le rejeu testé et doivent être réévalués avec une distribution réelle des retards.\par
+
+\subsection*{8.7 Latence et débit}
+
+Le contrôle de reprise couvre \textbf{634 micro-lots}. La médiane des médianes par lot est de \textbf{3,5 s} et la médiane des 95es centiles par lot de \textbf{5,7 s}. Pendant le rattrapage, Kibana montre temporairement environ \textbf{45 s} en médiane avant le retour au niveau normal. Le producteur tourne autour de \textbf{50 messages/s} sur la journée de démonstration du 27 avril. Le chargement historique sur ce PC atteint \textbf{15 185 messages/s}, mesurés côté producteur. Le chargement de P1 (section 3) correspond à une exécution différente.\par
+
+\subsection*{8.8 Limites des mesures}
+
+Les essais sont effectués sur un PC et les courses sont simulées. Les statistiques de latence résument des micro-lots. Elles donnent un ordre de grandeur dans ces conditions d’exécution. Le compteur Spark de rejets peut différer du nombre de courses manquantes calculé par comparaison avec HDFS. Le périmètre temporel, le volume et la charge de la machine doivent accompagner les chiffres de chaque essai.\par
+
+\section{Tableau de bord (contribution de Sabra El Hajjaji)}
+
+\begin{quote}Les captures citées sont dans \texttt{rapport/\allowbreak{}captures/\allowbreak{}captures\_\allowbreak{}kibana/\allowbreak{}} (journée du 24 avril) et \texttt{rapport/\allowbreak{}captures/\allowbreak{}captures\_\allowbreak{}27avril/\allowbreak{}} (journée du 27 avril, essai de reprise). Tous les chiffres lus sur les captures proviennent de nos rejeux du 4 et du 5 décembre 2026.\end{quote}
+
+\subsection*{9.1 Choix de Kibana et organisation}
+
+\textbf{Kibana à la place de Streamlit.} Le professeur a recommandé aux équipes de réaliser la visualisation avec Elasticsearch et Kibana plutôt qu'avec MongoDB et Streamlit. Notre flux (\texttt{03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py}) écrit donc ses agrégats dans cinq index Elasticsearch (\texttt{indicateurs\_\allowbreak{}15min}, \texttt{indicateur\_\allowbreak{}mandat}, \texttt{erreur\_\allowbreak{}modele}, \texttt{latence}, \texttt{progression}). Le tableau de bord est construit dans Kibana 8.17 avec l'éditeur Lens. Par rapport à Streamlit, Kibana apporte le rafraîchissement automatique, les filtres interactifs et le choix de la période sans code, mais le tableau de bord n'est plus un fichier Python : il est versionné sous forme d'export (\texttt{tableau/\allowbreak{}kibana/\allowbreak{}tableau\_\allowbreak{}de\_\allowbreak{}bord.ndjson}).\par
+
+\textbf{Trois choix techniques.}\par
+
+\begin{itemize}
+
+\item \textbf{Des alias plutôt que des noms d'index.} Les vues de données Kibana pointent sur des alias (\texttt{vue\_\allowbreak{}indicateurs\_\allowbreak{}15min}, \texttt{vue\_\allowbreak{}indicateur\_\allowbreak{}mandat}…), pas directement sur les index. Le script \texttt{tableau/\allowbreak{}kibana/\allowbreak{}preparer\_\allowbreak{}kibana.ps1} fait basculer les cinq alias en une seule requête atomique vers les données fictives de mise au point (\texttt{-\allowbreak{}Source demo}), vers les données réelles (\texttt{-\allowbreak{}Source reel}) ou vers un essai de watermark (\texttt{-\allowbreak{}Suffixe p5\_\allowbreak{}wm10}). Le tableau de bord a ainsi été construit avant que le flux réel n'existe, puis branché sur les vraies données sans être modifié.
+
+\item \textbf{Des moyennes pondérées.} Une moyenne des \texttt{vitesse\_\allowbreak{}moy\_\allowbreak{}kmh} par fenêtre donnerait le même poids à une fenêtre de 10 courses qu'à une fenêtre de 400. Des champs calculés (\emph{runtime fields}) définis dans les vues de données (par exemple \texttt{vitesse\_\allowbreak{}x\_\allowbreak{}valides = vitesse\_\allowbreak{}moy\_\allowbreak{}kmh \ensuremath{\times} nb\_\allowbreak{}vitesses\_\allowbreak{}valides}) permettent de calculer la vraie moyenne : \texttt{sum(vitesse\_\allowbreak{}x\_\allowbreak{}valides) /\allowbreak{} sum(nb\_\allowbreak{}vitesses\_\allowbreak{}valides)}. Les index ne sont pas modifiés.
+
+\item \textbf{Le fuseau horaire.} Le flux écrit les dates en UTC avec fuseau explicite (\texttt{…Z}). Kibana est réglé sur \texttt{America/\allowbreak{}Toronto} (paramètre \texttt{dateFormat:tz}), de sorte que les courses s'affichent à leur heure locale.
+
+\end{itemize}
+
+\textbf{Deux tableaux de bord.} Les indicateurs métier sont horodatés à l'heure des courses (avril 2026), alors que la latence et la progression le sont à l'heure réelle d'écriture (décembre 2026). Une seule plage de temps ne peut pas couvrir les deux familles d'index. Nous avons donc séparé :\par
+
+\begin{itemize}
+
+\item \textbf{« M6 – Qualité de service »} (champ de temps \texttt{debut}), pour l'exploitant de la plateforme ;
+
+\item \textbf{« Santé du pipeline »} (champ de temps \texttt{ts}, 15 à 30 dernières minutes), pour l'équipe technique et la démonstration.
+
+\end{itemize}
+
+Les deux se rafraîchissent toutes les 10 secondes.\par
+
+\subsection*{9.2 Les visualisations et les questions d'affaires}
+
+L'énoncé demande au moins quatre visualisations. Nous en proposons huit, réparties en onze panneaux (V1 regroupe quatre indicateurs).\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.0872\linewidth}>{\raggedright\arraybackslash}p{0.3864\linewidth}>{\raggedright\arraybackslash}p{0.3127\linewidth}>{\raggedright\arraybackslash}p{0.1217\linewidth}@{}}
+\toprule
+\textbf{\#} & \textbf{Visualisation} & \textbf{Question d'affaires} & \textbf{Index} \\
+\midrule\endfirsthead
+\toprule
+\textbf{\#} & \textbf{Visualisation} & \textbf{Question d'affaires} & \textbf{Index} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+V1 & Quatre indicateurs clés : courses et revenu de la dernière fenêtre, vitesse moyenne, part des courses lentes & Comment va la région en ce moment ? & \texttt{indicateurs\_\allowbreak{}15min}, \texttt{indicateur\_\allowbreak{}mandat} \\
+V2 & Courses et revenu par fenêtre de 15 minutes (deux axes) & Comment évolue la demande dans la journée ? & \texttt{indicateurs\_\allowbreak{}15min} \\
+V3 & Part des courses lentes par secteur, avec la normale historique de 26,4 \% & Où et quand le service ralentit-il ? & \texttt{indicateur\_\allowbreak{}mandat} \\
+V4 & Carte de chaleur de la vitesse moyenne pondérée, secteur \ensuremath{\times} heure & Quels secteurs sont lents, à quelles heures ? & \texttt{indicateur\_\allowbreak{}mandat} \\
+V5 & Exactitude pondérée du modèle, taux réel et taux prédit de courses lentes & Le modèle reste-t-il fiable sur le flux ? & \texttt{erreur\_\allowbreak{}modele} \\
+V6 & Latence de bout en bout (médiane et 95e centile) par micro-lot & Les indicateurs arrivent-ils en quelques secondes ? & \texttt{latence} \\
+V7a & Événements rejetés par le watermark, par requête & Perd-on des courses en retard ? & \texttt{progression} \\
+V7b & Lignes conservées en mémoire d'état, par requête & Que coûte l'attente des retardataires ? & \texttt{progression} \\
+\end{longtable}
+}
+
+La normale de 26,4 \% de V3 vient des analyses en lots : elle correspond à la part de courses lentes sur l'historique nettoyé (\texttt{resultats/\allowbreak{}modele.json}), cohérente avec la requête Spark SQL 2 de P2 (\texttt{resultats/\allowbreak{}analyse\_\allowbreak{}lots.json}). Elle relie ainsi le tableau de bord en continu aux analyses sur l'historique.\par
+
+\subsection*{9.3 Lecture commentée}
+
+\textbf{Indicateurs clés et demande (figures \texttt{02\_\allowbreak{}kibana\_\allowbreak{}tb1\_\allowbreak{}v1\_\allowbreak{}indicateurs\_\allowbreak{}cles\_\allowbreak{}et\_\allowbreak{}v2.png} et \texttt{03\_\allowbreak{}kibana\_\allowbreak{}tb1\_\allowbreak{}v2\_\allowbreak{}demande\_\allowbreak{}revenu.png}).} Sur la journée du vendredi 24 avril, la part des courses lentes atteint \textbf{29,85 \%}, au-dessus de la normale de 26,4 \%, ce qui est cohérent pour un jour de semaine (la normale inclut les fins de semaine, plus fluides). La vitesse moyenne pondérée est de \textbf{19,0 km/h}. La courbe de demande montre deux pointes, vers 07:30 et vers 17:30, à environ 1 300 courses par fenêtre de 15 minutes, et un creux vers 03:00, à moins de 200 courses. Le revenu suit la même forme que la demande. Les indicateurs « dernière fenêtre » utilisent la fonction \texttt{last\_\allowbreak{}value} : pendant le flux, la dernière fenêtre est encore incomplète et sa valeur augmente à chaque micro-lot (mode de sortie \texttt{update}).\par
+
+\textbf{Part des courses lentes par secteur (figure \texttt{04\_\allowbreak{}kibana\_\allowbreak{}tb1\_\allowbreak{}v3\_\allowbreak{}courses\_\allowbreak{}lentes\_\allowbreak{}par\_\allowbreak{}secteur.png}).} C'est l'indicateur du mandat M6. Aux heures de pointe, \textbf{Ottawa-Centre et Hull dépassent 70 \%} de courses lentes (jusqu'à 78 \% pour Ottawa-Centre), alors que les autres secteurs restent entre 20 et 30 \%. En dehors des pointes, Ottawa-Centre reste autour de 25 \% et Hull autour de 18 \%, tandis que les secteurs périphériques descendent sous 10 \%. Une seule normale par secteur ferait donc passer chaque heure de pointe pour une anomalie : un seuil d'alerte réaliste devrait dépendre du secteur et de la période.\par
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/captures_kibana/04_kibana_tb1_v3_courses_lentes_par_secteur.png}
+
+\par\smallskip\legende{Figure 9.1 — Part des courses lentes par secteur le 24 avril. Les taux montent aux heures de pointe, surtout à Ottawa-Centre et à Hull.}
+
+\end{minipage}\end{center}
+
+\textbf{Carte de chaleur (figure \texttt{05\_\allowbreak{}kibana\_\allowbreak{}tb1\_\allowbreak{}v4\_\allowbreak{}heatmap\_\allowbreak{}vitesse\_\allowbreak{}secteur\_\allowbreak{}heure.png}).} Elle répond d'un coup d'œil à la question « où et quand ». Les deux pointes forment deux colonnes rouges (13 à 18 km/h) dans presque tous les secteurs, et \textbf{Hull et Ottawa-Centre restent orange ou rouges presque toute la journée}. La nuit, les secteurs périphériques (Aylmer, Aéroport, Buckingham-Masson) dépassent 33 km/h.\par
+
+\textbf{Fiabilité du modèle sur le flux (figure \texttt{06\_\allowbreak{}kibana\_\allowbreak{}tb1\_\allowbreak{}v5\_\allowbreak{}fiabilite\_\allowbreak{}modele\_\allowbreak{}flux.png}).} Le taux prédit suit de près le taux réel de courses lentes, y compris pendant les pointes. L'exactitude se maintient entre environ 85 et 95 \% hors pointe, mais descend vers \textbf{73-75 \% aux heures de pointe}, sous l'exactitude obtenue en test (83,9 \%, ligne de référence). Le modèle se trompe donc surtout quand la lenteur dépend du trafic du moment, une information qu'il ne voit pas à la prise en charge (il ne connaît que la zone, la distance, l'heure, le jour et le nombre de passagers). Ajouter un indicateur de trafic récent par secteur, calculé par le flux lui-même, serait une amélioration naturelle.\par
+
+\textbf{Santé du pipeline (figures \texttt{27\_\allowbreak{}08\_\allowbreak{}tb2\_\allowbreak{}pic\_\allowbreak{}latence\_\allowbreak{}rattrapage\_\allowbreak{}1531.png} et \texttt{27\_\allowbreak{}09\_\allowbreak{}tb2\_\allowbreak{}latence\_\allowbreak{}stable\_\allowbreak{}apres\_\allowbreak{}reprise.png}).} En régime normal, la latence de bout en bout est d'environ \textbf{3,5 s en médiane et 5,5 à 6 s au 95e centile}. Pendant l'essai de reprise du 27 avril, le tableau de bord montre le pic de rattrapage après la relance de la requête (environ 45 s en médiane, puis retour à la normale en moins d'une minute), et aucun événement rejeté par le watermark de 20 minutes. La mémoire d'état de la requête du mandat reste autour de 25 lignes, avec un pic pendant le rattrapage. La courbe de demande du 27 avril (figure \texttt{27\_\allowbreak{}02\_\allowbreak{}v2\_\allowbreak{}demande\_\allowbreak{}continue\_\allowbreak{}malgre\_\allowbreak{}panne.png}) ne présente aucun trou pendant la panne : le tableau de bord permet de vérifier visuellement la reprise (section 8.5).\par
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/captures_27avril/27_08_tb2_pic_latence_rattrapage_1531.png}
+
+\par\smallskip\legende{Figure 9.4 — Pic de latence lors du rattrapage après la relance du 27 avril.}
+
+\end{minipage}\end{center}
+
+\subsection*{9.4 Reproduire le tableau de bord}
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+docker compose exec spark python3 07_initialiser_elastic.py      # crée les 5 index (mapping strict)
+.\tableau\kibana\preparer_kibana.ps1 -Source reel                # alias, fuseau, 5 vues de données
+.\tableau\kibana\importer_kibana.ps1                             # importe les 2 tableaux de bord
+\end{Verbatim}
+
+Puis ouvrir \url{http://localhost:5601} \ensuremath{\triangleright} Dashboards. Le détail est dans \texttt{tableau/\allowbreak{}kibana/\allowbreak{}README\_\allowbreak{}kibana.md}. Après une modification dans Kibana, \texttt{exporter\_\allowbreak{}kibana.ps1} met à jour \texttt{tableau\_\allowbreak{}de\_\allowbreak{}bord.ndjson}.\par
+
+\subsection*{9.5 Limites}
+
+\begin{itemize}
+
+\item \textbf{\texttt{tableau/\allowbreak{}app.py} n'est pas complété} : le tableau de bord Streamlit est remplacé par Kibana, conformément à la recommandation du professeur. La reproductibilité passe par l'export \texttt{.ndjson} et les scripts ci-dessus.
+
+\item \textbf{Cliquer sur une valeur crée un filtre} qui s'applique à tout le tableau de bord. Pendant la démonstration, il faut éviter ces clics, ou supprimer le filtre.
+
+\item \textbf{Le réglage du fuseau} est conservé dans le volume Elasticsearch. Il est perdu après un \texttt{docker compose down -\allowbreak{}v}, mais \texttt{preparer\_\allowbreak{}kibana.ps1} le rétablit.
+
+\item \textbf{Les seuils de ralentissement} ne sont pas des alertes automatiques : V3 et V4 les rendent visibles, mais aucune notification n'est envoyée. Kibana permettrait d'ajouter une règle d'alerte (par exemple, plus de 50 \% de courses lentes dans un secteur pendant une fenêtre).
+
+\end{itemize}
+
+\section{Discussion et conclusion}
+
+Les essais montrent que le pipeline peut conserver un historique exploitable, publier des mesures de qualité de service en quelques secondes sur le PC de démonstration et reprendre après une interruption de la requête d’indicateurs. Le chargement historique a donné \textbf{1 570 915 messages} archivés dans la zone brute et \textbf{1 566 127 courses} après nettoyage. Pour la journée du 27 avril, la somme des agrégats Elasticsearch et le nombre de courses distinctes dans HDFS concordent à \textbf{71 808} après la reprise. La médiane des médianes de latence par micro-lot était d’environ \textbf{3,5 s} dans ce contrôle.\par
+
+L’expérience centrale du mandat illustre le compromis entre complétude et état à conserver. \textbf{20 minutes} est le plus petit watermark testé pour lequel le comptage correspond à la référence HDFS sur le rejeu de P5. À \textbf{30 minutes}, le comptage reste identique alors que Spark conserve davantage de lignes d’état. En production, ce réglage devrait être réévalué sur la distribution des retards réellement observés et sous une charge représentative.\par
+
+L’arbre atteint \textbf{83,93 \% d’exactitude} et un \textbf{F1 de 0,6847} pour les courses lentes sur la période de test. Les données sont simulées, et la distance archivée est utilisée comme approximation de la distance connue à la commande. Pour un usage réel, il faudrait disposer d’une distance estimée au moment de la demande et évaluer le modèle sur une période indépendante de celle qui a servi à le choisir. L’heure de pointe mérite une évaluation spécifique, car les tableaux de bord montrent une baisse de l’exactitude sur ces créneaux.\par
+
+Sur une grappe réelle, séparer les ressources de Kafka, Spark, HDFS et Elasticsearch permettrait de mesurer les performances de chaque service. La partition Kafka la plus chargée reçoit \textbf{33,6 \%} de l’historique avec la clé actuelle. Un essai comparatif de partitionnement mesurerait le gain de parallélisme possible et les conséquences sur le regroupement des zones. Le rejeu, les checkpoints et les identifiants stables constituent une base reproductible. Des essais de charge et de panne sur plusieurs nœuds permettraient de vérifier la robustesse au-delà de l’environnement du projet.\par
+
+\section*{Références}
+
+\addcontentsline{toc}{section}{Références}
+
+\begin{itemize}
+
+\item Yapi, N. D. (2026). \emph{INF6303 — Projet de session : une plateforme de VTC en temps réel}. Université du Québec en Outaouais. Énoncé et trousse de départ.
+
+\item Équipe 6 (2026). \emph{Code et procédure de reproduction du projet M6}. \texttt{README.md}, \texttt{pipeline.ps1} et programmes du dossier \texttt{src/\allowbreak{}}.
+
+\item Équipe 6 (2026). \emph{Résultats et preuves d’exécution}. \texttt{resultats/\allowbreak{}analyse\_\allowbreak{}lots.json}, \texttt{resultats/\allowbreak{}plan\_\allowbreak{}requete3.txt}, \texttt{resultats/\allowbreak{}modele.json}, \texttt{resultats/\allowbreak{}validation\_\allowbreak{}P3/\allowbreak{}}, \texttt{resultats/\allowbreak{}controle\_\allowbreak{}reprise\_\allowbreak{}P5.json}, \texttt{resultats/\allowbreak{}watermark\_\allowbreak{}P5.csv} et captures sous \texttt{rapport/\allowbreak{}captures/\allowbreak{}}.
+
+\end{itemize}
+
+\clearpage
+
+\section*{Annexes}
+
+\addcontentsline{toc}{section}{Annexes}
+
+\subsection*{A. Répartition du travail — P2 : Qualité des données et analyses SQL}
+
+\begin{itemize}
+
+\item Exploration de la qualité de la zone brute (\texttt{04\_\allowbreak{}analyse\_\allowbreak{}lots.py}, TODO 4) et règles de nettoyage (\texttt{commun.py}, TODO 1).
+
+\item Reconstruction de la zone nettoyée par rejeu de Kafka et bilan des volumes.
+
+\item Requêtes Spark SQL 2 et 3 et analyse du plan d'exécution.
+
+\item Correction du chemin de la table des zones (\texttt{ZONES\_\allowbreak{}CSV}). Le chemin sans préfixe était résolu dans HDFS, puisque \texttt{fs.defaultFS} pointe vers HDFS ; le préfixe \texttt{file:/\allowbreak{}/\allowbreak{}} désigne désormais le disque du conteneur. Cette correction débloque aussi le programme 03.
+
+\item Rédaction des sections 4 et 6, et de la procédure de reconstruction de la zone nettoyée (README), remise à P4.
+
+\end{itemize}
+
+\subsection*{B. Déclaration d'usage de l'IA générative (partie de P2)}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1960\linewidth}>{\raggedright\arraybackslash}p{0.4410\linewidth}>{\raggedright\arraybackslash}p{0.2940\linewidth}@{}}
+\toprule
+\textbf{Outil} & \textbf{Parties concernées} & \textbf{Vérification} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Outil} & \textbf{Parties concernées} & \textbf{Vérification} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Claude (Anthropic), assistant de programmation & Exploration préliminaire des données, code des TODO 1 et 4, requêtes 2 et 3, première version des sections 4 et 6 & Code exécuté sur l'environnement Docker du projet ; chaque chiffre vérifié dans \texttt{resultats/\allowbreak{}analyse\_\allowbreak{}lots.json}, le plan et les captures ; contrôles sur la zone nettoyée (aucune valeur hors des règles, écart nul entre continu et lots) ; chaque règle et chaque ligne de code relues et comprises \\
+\end{longtable}
+}
+
+\subsection*{C. Code des requêtes 2 et 3}
+
+La vue \texttt{trajets} ajoute à chaque course nettoyée sa durée (\texttt{duree\_\allowbreak{}min}), sa vitesse (\texttt{vitesse\_\allowbreak{}kmh}, nulle si la distance a été neutralisée), l'heure (\texttt{heure\_\allowbreak{}depart}) et le jour (\texttt{jour\_\allowbreak{}depart}) de la prise en charge.\par
+
+\textbf{Requête 2 – Lenteur par secteur de départ et par période}\par
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+WITH t AS (
+    SELECT z.secteur, t.duree_min, t.vitesse_kmh,
+           CASE WHEN t.jour_depart IN (1, 7)          THEN '4. fin de semaine'
+                WHEN t.heure_depart BETWEEN 7 AND 9   THEN '1. pointe du matin (7 h-10 h)'
+                WHEN t.heure_depart BETWEEN 15 AND 18 THEN '2. pointe du soir (15 h-19 h)'
+                ELSE '3. semaine hors pointe' END AS periode
+    FROM trajets t JOIN zones z ON t.zone_depart = z.zone_id
+    WHERE z.secteur NOT IN ('Inconnu', 'Hors région'))
+SELECT secteur, periode, COUNT(*) AS nb_courses,
+       ROUND(AVG(duree_min), 1) AS duree_moy_min,
+       ROUND(AVG(vitesse_kmh), 1) AS vitesse_moy_kmh,
+       ROUND(100 * AVG(CAST(vitesse_kmh < 15 AS DOUBLE)), 1) AS pct_courses_lentes
+FROM t GROUP BY secteur, periode ORDER BY secteur, periode
+\end{Verbatim}
+
+\textbf{Requête 3 – Traversées interprovinciales}\par
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+WITH t AS (
+    SELECT CASE WHEN zd.secteur IN ('Hull','Gatineau','Aylmer','Buckingham-Masson') THEN 'QC'
+                WHEN zd.secteur LIKE 'Ottawa%' OR zd.secteur = 'Aéroport' THEN 'ON' END AS prov_dep,
+           CASE WHEN za.secteur IN ('Hull','Gatineau','Aylmer','Buckingham-Masson') THEN 'QC'
+                WHEN za.secteur LIKE 'Ottawa%' OR za.secteur = 'Aéroport' THEN 'ON' END AS prov_arr,
+           CASE WHEN t.jour_depart NOT IN (1, 7)
+                     AND (t.heure_depart BETWEEN 7 AND 9 OR t.heure_depart BETWEEN 15 AND 18)
+                THEN 'pointe' ELSE 'hors pointe' END AS moment,
+           t.distance_km, t.duree_min, t.vitesse_kmh
+    FROM trajets t
+    JOIN zones zd ON t.zone_depart  = zd.zone_id
+    JOIN zones za ON t.zone_arrivee = za.zone_id
+), typees AS (
+    SELECT CASE WHEN prov_dep = prov_arr THEN concat('intra-', prov_dep)
+                ELSE concat(prov_dep, ' vers ', prov_arr) END AS trajet, *
+    FROM t WHERE prov_dep IS NOT NULL AND prov_arr IS NOT NULL)
+SELECT trajet, moment, COUNT(*) AS nb_courses, ROUND(AVG(distance_km), 2) AS distance_moy_km,
+       ROUND(AVG(duree_min), 1) AS duree_moy_min, ROUND(AVG(vitesse_kmh), 1) AS vitesse_moy_kmh,
+       ROUND(100 * AVG(CAST(vitesse_kmh < 15 AS DOUBLE)), 1) AS pct_courses_lentes
+FROM typees GROUP BY trajet, moment ORDER BY trajet, moment
+\end{Verbatim}
+
+\subsection*{D. Contribution de P1 et données de l’essai d’ingestion}
+
+P1 a mis en service l’ingestion et l’archivage, chargé l’historique, vérifié son volume dans HDFS et mesuré la distribution Kafka. La contribution comprend aussi le script \texttt{pipeline.ps1}, le calcul de l’indicateur M6 (TODO 2) et sa documentation pour les personnes chargées de l’intégration et du tableau de bord.\par
+
+Le journal du producteur a indiqué \texttt{Terminé : 1 570 915 messages en 30.3 s (51 881 messages/\allowbreak{}s).} Le tableau 3.1 reprend le regroupement obtenu dans la console PySpark après la fin de l’archivage. Les commandes de lecture et de comptage sont les suivantes.\par
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+brut = spark.read.json("hdfs://namenode:9000/projet/brute")
+print(brut.count())
+brut.groupBy("partition").count().orderBy("partition").show()
+\end{Verbatim}
+
+\subsection*{E. Déclaration d’usage de l’IA générative (partie de P1)}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1960\linewidth}>{\raggedright\arraybackslash}p{0.4410\linewidth}>{\raggedright\arraybackslash}p{0.2940\linewidth}@{}}
+\toprule
+\textbf{Outil} & \textbf{Parties concernées} & \textbf{Vérification} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Outil} & \textbf{Parties concernées} & \textbf{Vérification} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Codex (OpenAI) & Assistance au développement du script PowerShell et de l’indicateur M6, aide au diagnostic du démarrage et à la rédaction des sections 2, 3 et 5 & Chargement historique exécuté par P1, volume et répartition contrôlés dans la console PySpark. Script contrôlé par simulations et syntaxe Python validée. P3 a validé les 39 agrégats M6 dans Elasticsearch par comparaison avec un recalcul indépendant à partir de HDFS (section 8.1). \\
+\end{longtable}
+}
+
+\subsection*{F. Contribution de P3 — livrables et reproductibilité}
+
+P3 a assuré l'intégration du modèle au flux, la migration de la couche de consultation, la validation indépendante des indicateurs M6, la comparaison des watermarks et le contrôle final. Les fichiers de référence sont \texttt{src/\allowbreak{}03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py}, \texttt{src/\allowbreak{}commun.py}, \texttt{src/\allowbreak{}06\_\allowbreak{}controle\_\allowbreak{}pipeline.py}, \texttt{src/\allowbreak{}07\_\allowbreak{}initialiser\_\allowbreak{}elastic.py}, \texttt{src/\allowbreak{}test\_\allowbreak{}modele\_\allowbreak{}p3.py}, \texttt{VALIDATION\_\allowbreak{}Migration.md}, \texttt{README\_\allowbreak{}Pour\_\allowbreak{}P5.md} et les résultats de validation précités.\par
+
+Commandes principales de reproduction (dans un environnement préparé, avec le topic créé et le modèle disponible dans HDFS) :\par
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+docker compose exec spark spark-submit 02_flux_archivage.py
+docker compose exec spark spark-submit 03_flux_indicateurs.py --modele
+# Dans un autre terminal, après démarrage des consommateurs :
+docker compose exec outils python 01_producteur.py --mode historique --du 2026-04-01 --au 2026-04-02 --topic courses --partitions 6 --cle zone_depart --max 1000 --graine 6303
+# Après stabilisation :
+docker compose exec spark spark-submit 06_controle_pipeline.py --depuis 2026-04-01 --nom principal
+\end{Verbatim}
+
+Les deux essais de watermark doivent être lancés dans des terminaux distincts, avant le producteur de démonstration, sur des noms d'exécution et checkpoints neufs :\par
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+docker compose exec spark spark-submit 03_flux_indicateurs.py --depart latest --watermark "5 minutes" --nom essai_wm5
+docker compose exec spark spark-submit 03_flux_indicateurs.py --depart latest --watermark "20 minutes" --nom essai_wm20
+docker compose exec outils python 01_producteur.py --mode demo --du 2026-04-01 --au 2026-04-02 --topic courses --partitions 6 --cle zone_depart --acceleration 120 --retard-pct 20 --retard-max 30 --max 2000 --graine 6303
+\end{Verbatim}
+
+\subsection*{G. Déclaration d'usage de l'IA générative (partie de P3)}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1960\linewidth}>{\raggedright\arraybackslash}p{0.4410\linewidth}>{\raggedright\arraybackslash}p{0.2940\linewidth}@{}}
+\toprule
+\textbf{Outil} & \textbf{Parties concernées} & \textbf{Vérification} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Outil} & \textbf{Parties concernées} & \textbf{Vérification} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+ChatGPT (OpenAI) & Assistance à l'intégration, commandes PowerShell, diagnostic et validation  de la contribution P3 & Exécutions réalisées par P3 dans Docker ; résultats contrôlés à partir des sorties PowerShell, des données HDFS et des documents Elasticsearch. \\
+\end{longtable}
+}
+
+\subsection*{H. Synthèse des contributions}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1171\linewidth}>{\raggedright\arraybackslash}p{0.1844\linewidth}>{\raggedright\arraybackslash}p{0.6294\linewidth}@{}}
+\toprule
+\textbf{Rôle} & \textbf{Membre} & \textbf{Contribution au projet} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Rôle} & \textbf{Membre} & \textbf{Contribution au projet} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+P1 & Deberne Hugo & Ingestion Kafka/HDFS, mesures de partitionnement, script PowerShell, indicateur M6, sections 2 et 3 et contribution M6 à la section 5. \\
+P2 & Agouanet Franklin Platini & Diagnostic et nettoyage, rejeu, requêtes et plan SQL, sections 4 et 6. \\
+P3 & Kapawa Gaston Raphaël & Modèle dans le flux, migration Elasticsearch et Kibana, validation des agrégats et premiers essais de watermark, contributions aux sections 5 et 8. \\
+P4 & Kanjiep Kepgnou Mikael & Protocole d’évaluation, comparaison des modèles et livraison de l’arbre entraîné, section 7. \\
+P5 & El Hajjaji Sabra & Tableaux de bord Kibana, reprise, expérience approfondie sur le watermark et vidéo de secours, contributions aux sections 8 et 9. \\
+\end{longtable}
+}
+
+\subsection*{I. Assistance à l’assemblage du rapport}
+
+Codex (OpenAI) a aussi aidé à rédiger l’introduction, la discussion et la conclusion, à harmoniser les descriptions techniques et à mettre en forme le PDF. La vérification s’appuie sur l’énoncé, le code, les résultats versionnés et les captures de l’équipe.\par
+
+\subsection*{J. Protocoles et résultats détaillés de validation}
+
+Les sous-sections 8.1 à 8.4 sont la contribution de P3 ; les sous-sections 8.5 à 8.8 sont celles de Sabra El Hajjaji.\par
+
+\subsubsection*{J.1 Validation des indicateurs métier (TODO 2)}
+
+Un essai historique limité à 1 000 messages du 1er avril 2026 a été exécuté avec six partitions Kafka, la clé \texttt{zone\_\allowbreak{}depart} et la graine 6303. Cet échantillon est distinct du chargement historique complet présenté aux sections 3 et 4. Les quatre rejets correspondent à des durées négatives ; huit distances invalides ont été neutralisées sans supprimer les courses.\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.6376\linewidth}>{\raggedright\arraybackslash}p{0.3164\linewidth}@{}}
+\toprule
+\textbf{Mesure} & \textbf{Résultat} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Mesure} & \textbf{Résultat} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Messages produits et archivés & 1 000 \\
+Courses nettoyées et distinctes & 996 \\
+Taux de rejet & 0,40 \% \\
+Vitesses valides / invalides & 988 / 8 \\
+Courses lentes & 107 \\
+Part des courses lentes parmi les vitesses valides & 10,83 \% \\
+Fenêtres / secteurs représentés & 5 / 10 \\
+Agrégats M6 & 39 \\
+\end{longtable}
+}
+
+Les indicateurs ont été recalculés indépendamment en PowerShell à partir de la zone nettoyée HDFS et des 49 zones du référentiel \texttt{zones.csv}. Les fenêtres sont alignées sur l'heure de fin en UTC. Les neuf champs comparés sont \texttt{debut}, \texttt{fin\_\allowbreak{}fenetre}, \texttt{secteur}, \texttt{nb\_\allowbreak{}courses}, \texttt{nb\_\allowbreak{}vitesses\_\allowbreak{}valides}, \texttt{nb\_\allowbreak{}courses\_\allowbreak{}lentes}, \texttt{duree\_\allowbreak{}moy\_\allowbreak{}min}, \texttt{vitesse\_\allowbreak{}moy\_\allowbreak{}kmh} et \texttt{pct\_\allowbreak{}courses\_\allowbreak{}lentes}.\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.5878\linewidth}>{\raggedright\arraybackslash}p{0.3662\linewidth}@{}}
+\toprule
+\textbf{Contrôle} & \textbf{Résultat} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Contrôle} & \textbf{Résultat} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Documents conformes & 39 / 39 \\
+Comparaisons conformes & 351 / 351 \\
+Divergences & 0 \\
+Écart numérique maximal & 0 \\
+Doublons de clés métier & 0 \\
+Taux de conformité & 100 \% \\
+\end{longtable}
+}
+
+Cette concordance valide les agrégations M6 sur l'échantillon testé. Les résultats détaillés figurent dans \texttt{resultats/\allowbreak{}validation\_\allowbreak{}P3/\allowbreak{}C3/\allowbreak{}}.\par
+
+\subsubsection*{J.2 Évaluation du modèle en continu (TODO 3)}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.4038\linewidth}>{\raggedright\arraybackslash}p{0.2859\linewidth}>{\raggedright\arraybackslash}p{0.2414\linewidth}@{}}
+\toprule
+\textbf{Début de fenêtre (UTC)} & \textbf{Courses évaluées} & \textbf{Exactitude} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Début de fenêtre (UTC)} & \textbf{Courses évaluées} & \textbf{Exactitude} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+04:00 & 88 & 90,91 \% \\
+04:15 & 260 & 92,31 \% \\
+04:30 & 300 & 92,67 \% \\
+04:45 & 325 & 92,62 \% \\
+05:00 & 15 & 86,67 \% \\
+\textbf{Total} & \textbf{988} & \textbf{92,31 \% (pondérée)} \\
+\end{longtable}
+}
+
+La référence majoritaire, prédisant systématiquement une course non lente, atteint 89,17 \% sur cet échantillon. L'essai confirme le fonctionnement du modèle dans le flux, mais ne remplace pas le test temporel de P4 (section 7) : les courses du 1er avril appartiennent à la période d'entraînement.\par
+
+\subsubsection*{J.3 Expérimentation comparative des watermarks}
+
+Deux exécutions indépendantes, \texttt{essai\_\allowbreak{}wm5} et \texttt{essai\_\allowbreak{}wm20}, ont consommé simultanément le même rejeu de 2 000 messages. Les paramètres communs sont : six partitions, clé \texttt{zone\_\allowbreak{}depart}, accélération 120, retard configuré à 20 \%, retard maximal de 30 minutes et graine 6303. Le producteur a publié les messages en 64,3 secondes. Le pourcentage configuré ne constitue pas une mesure du retard effectivement injecté dans les 2 000 messages.\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.5348\linewidth}>{\raggedright\arraybackslash}p{0.1981\linewidth}>{\raggedright\arraybackslash}p{0.1981\linewidth}@{}}
+\toprule
+\textbf{Mesure observée} & \textbf{5 min} & \textbf{20 min} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Mesure observée} & \textbf{5 min} & \textbf{20 min} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Rejets watermark — indicateurs généraux & 5 & 0 \\
+Rejets watermark — indicateur M6 & 11 & 0 \\
+Maximum de lignes en état — M6 & 24 & 33 \\
+\end{longtable}
+}
+
+Le watermark de 20 minutes est retenu : il réduit les rejets observés au prix d'un état plus important. Les rejets des requêtes ne doivent pas être additionnés comme s'il s'agissait de courses distinctes. Les résultats sont consignés dans \texttt{resultats/\allowbreak{}validation\_\allowbreak{}P3/\allowbreak{}C5/\allowbreak{}}. Cette comparaison reste limitée au rejeu et aux micro-lots observés ; elle ne garantit pas l'absence de rejets pour d'autres flux.\par
+
+\subsubsection*{J.4 Contrôle de bout en bout et limites}
+
+Le script \texttt{06\_\allowbreak{}controle\_\allowbreak{}pipeline.py}, adapté à Elasticsearch, a été exécuté pour l'exécution \texttt{principal} depuis le 1er avril 2026. Le résultat est conservé dans \texttt{resultats/\allowbreak{}controle.json}.\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.6487\linewidth}>{\raggedright\arraybackslash}p{0.3053\linewidth}@{}}
+\toprule
+\textbf{Mesure} & \textbf{Résultat} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Mesure} & \textbf{Résultat} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Messages présents dans Kafka (tous essais) & 3 000 \\
+Zone brute HDFS & 1 000 \\
+Zone nettoyée HDFS & 996 \\
+Documents indicateurs généraux / M6 & 5 / 39 \\
+Documents qualité du modèle & 5 \\
+Documents latence / progression & 1 / 3 \\
+Écart entre volume nettoyé et agrégats principaux & 0 \\
+Latence médiane observée & 12,299 s \\
+Latence P95 observée & 12,313 s \\
+\end{longtable}
+}
+
+Les 2 000 messages supplémentaires de Kafka correspondent aux essais de watermark réalisés sans réactiver l'archivage HDFS. Ils ne font pas partie du périmètre du contrôle principal. La latence provient d'un seul micro-lot et ne représente pas une garantie de performance. La persistance des données après redémarrage des services a été constatée ; une reprise automatique complète après interruption brutale reste à démontrer. Les essais P3 ne constituent pas un test de charge sur l'historique complet. Les résultats confirment néanmoins la cohérence fonctionnelle du pipeline principal sur le périmètre testé et permettent à P5 d'exploiter les indices Elasticsearch.\par
+
+\subsection*{Contribution de Sabra El Hajjaji (sous-sections 8.5 à 8.8)}
+
+\begin{quote}Tous les chiffres de cette section proviennent de nos exécutions du 5 décembre 2026 sur le PC de démonstration (Windows 11, Docker Desktop, 16 Go alloués). Le contrôle de bout en bout est enregistré dans \texttt{resultats/\allowbreak{}controle\_\allowbreak{}reprise\_\allowbreak{}P5.json} ; les figures sont dans \texttt{rapport/\allowbreak{}captures/\allowbreak{}captures\_\allowbreak{}27avril/\allowbreak{}}.\end{quote}
+
+\subsubsection*{J.5 Reprise après panne}
+
+\textbf{Objectif.} Vérifier qu'un arrêt de la requête d'indicateurs (\texttt{03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py}) en plein flux ne fait ni perdre ni compter deux fois de courses, grâce aux checkpoints de Spark Structured Streaming et à l'écriture idempotente dans Elasticsearch.\par
+
+\textbf{Protocole.}\par
+
+\begin{enumerate}
+
+\item[1.] L'archivage (\texttt{02}) et les indicateurs (\texttt{03 -\allowbreak{}-\allowbreak{}modele}) tournent ; la journée du \textbf{27 avril 2026} n'a jamais été publiée auparavant.
+
+\item[2.] Le producteur rejoue cette journée en temps accéléré (\texttt{-\allowbreak{}-\allowbreak{}acceleration 60}, une heure de courses par minute), avec 2 \% de courses envoyées en retard (\texttt{-\allowbreak{}-\allowbreak{}retard-\allowbreak{}pct 2}).
+
+\item[3.] Quand le flux atteint 08:00 (heure des courses), la requête \texttt{03} est arrêtée par Ctrl+C, puis relancée \textbf{avec la même commande}, donc avec les mêmes checkpoints.
+
+\item[4.] Le producteur n'est pas interrompu : les messages publiés pendant la panne s'accumulent dans Kafka.
+
+\item[5.] À la fin du rejeu, \texttt{06\_\allowbreak{}controle\_\allowbreak{}pipeline.py -\allowbreak{}-\allowbreak{}depuis 2026-\allowbreak{}04-\allowbreak{}27} compare la somme des \texttt{nb\_\allowbreak{}courses} écrite dans Elasticsearch au nombre de courses distinctes de la zone nettoyée de HDFS.
+
+\end{enumerate}
+
+\textbf{Chronologie mesurée.}\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.3582\linewidth}>{\raggedright\arraybackslash}p{0.2568\linewidth}>{\raggedright\arraybackslash}p{0.3160\linewidth}@{}}
+\toprule
+\textbf{Événement} & \textbf{Heure réelle} & \textbf{Heure des courses} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Événement} & \textbf{Heure réelle} & \textbf{Heure des courses} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Début du rejeu & 15:21:03 & 00:00 \\
+Arrêt de \texttt{03} (panne) & 15:30:02 & \ensuremath{\approx} 08:00 \\
+Reprise de \texttt{03} (« Indicateurs en cours ») & 15:31:47 & \ensuremath{\approx} 09:45 \\
+Fin du rejeu (\texttt{Terminé}) & 15:45:25 & 23:59 \\
+\end{longtable}
+}
+
+La requête est restée arrêtée \textbf{1 min 45 s}, soit environ \textbf{1 h 45 de courses} publiées sans être traitées.\par
+
+\textbf{Résultats.}\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.7565\linewidth}>{\raggedright\arraybackslash}p{0.1975\linewidth}@{}}
+\toprule
+\textbf{Mesure (journée du 27 avril)} & \textbf{Valeur} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Mesure (journée du 27 avril)} & \textbf{Valeur} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Messages publiés par le producteur & 72 025 (en 1 452,8 s, 50 messages/s) \\
+Courses dans la zone nettoyée (HDFS) & 71 808 (217 rejetées par le nettoyage, 0,3 \%) \\
+Courses distinctes dans la zone nettoyée & 71 808 \\
+Somme des \texttt{nb\_\allowbreak{}courses} dans Elasticsearch & \textbf{71 808} \\
+Doublons dans la zone nettoyée & \textbf{0} \\
+\textbf{Écart flux / lots} & \textbf{0} \\
+\end{longtable}
+}
+
+\textbf{Interprétation.} Malgré l'arrêt en plein flux, chaque course a été comptée \textbf{une fois et une seule}. Deux mécanismes l'expliquent :\par
+
+\begin{itemize}
+
+\item \textbf{Le checkpoint} (offsets Kafka déjà traités et état des agrégations fenêtrées, conservés dans HDFS). À la relance, Spark recharge l'état (messages \texttt{The state for version … doesn't exist in loadedMaps … normal for the first batch}) et reprend la lecture exactement au premier offset non traité. Rien n'est relu deux fois, rien n'est sauté.
+
+\item \textbf{L'écriture idempotente.} Chaque document Elasticsearch a un identifiant stable (début de fenêtre et clés métier) : si un micro-lot est rejoué, les documents sont remplacés et non dupliqués.
+
+\end{itemize}
+
+La reprise est aussi \textbf{visible dans le tableau de bord} : la courbe de demande du 27 avril ne présente aucun trou entre 08:00 et 10:00 (figure \texttt{27\_\allowbreak{}02\_\allowbreak{}v2\_\allowbreak{}demande\_\allowbreak{}continue\_\allowbreak{}malgre\_\allowbreak{}panne.png}). Les fenêtres publiées pendant la panne ont été remplies au rattrapage.\par
+
+\textbf{Coût de la reprise.} Le rattrapage se voit sur la latence (figure \texttt{27\_\allowbreak{}08\_\allowbreak{}tb2\_\allowbreak{}pic\_\allowbreak{}latence\_\allowbreak{}rattrapage\_\allowbreak{}1531.png}). Juste après la relance, la latence de bout en bout monte à environ \textbf{45 s en médiane et 58 s au 95e centile} (moyennes par tranche de 30 s lues dans Kibana), parce que les premiers micro-lots traitent l'arriéré accumulé pendant la panne. En moins d'une minute, elle revient à son niveau normal (3 à 4 s). La mémoire d'état de la requête du mandat passe d'environ 25 à 42 lignes pendant le rattrapage, puis redescend.\par
+
+\subsubsection*{J.6 Expérience approfondie M6 : choix du watermark}
+
+\begin{quote}Exécutions du 5 décembre 2026 sur le PC de démonstration ; contrôles 06 lancés entre 17:24 et 17:57. Les données sont dans \texttt{resultats/\allowbreak{}watermark\_\allowbreak{}P5.json} et \texttt{resultats/\allowbreak{}watermark\_\allowbreak{}P5.csv}. Les contrôles bruts de chaque essai sont dans \texttt{resultats/\allowbreak{}controle\_\allowbreak{}p5\_\allowbreak{}wm*.json}.\end{quote}
+
+\textbf{Objectif.} Mesurer, pour les indicateurs M6 calculés sur des fenêtres de 15 minutes, l'effet du watermark sur deux grandeurs opposées :\par
+
+\begin{itemize}
+
+\item la \textbf{précision} : le nombre de courses en retard que Spark écarte et qui manquent donc dans Elasticsearch ;
+
+\item la \textbf{mémoire} : le nombre de lignes que Spark garde en état en attendant les retardataires.
+
+\end{itemize}
+
+Cette expérience prolonge l'essai de P3 (5 et 20 minutes, \texttt{resultats/\allowbreak{}validation\_\allowbreak{}P3/\allowbreak{}C5/\allowbreak{}bilan\_\allowbreak{}watermarks.csv}) avec cinq valeurs, un volume sept fois plus grand et une mesure directe des courses perdues.\par
+
+\textbf{Protocole.}\par
+
+\begin{enumerate}
+
+\item[1.] Cinq exécutions isolées de \texttt{03\_\allowbreak{}flux\_\allowbreak{}indicateurs.py} : \texttt{-\allowbreak{}-\allowbreak{}nom p5\_\allowbreak{}wm2}, \texttt{p5\_\allowbreak{}wm5}, \texttt{p5\_\allowbreak{}wm10}, \texttt{p5\_\allowbreak{}wm20} et \texttt{p5\_\allowbreak{}wm30}, avec \texttt{-\allowbreak{}-\allowbreak{}watermark} de 2, 5, 10, 20 et 30 minutes. Chaque exécution a ses propres checkpoints et ses propres index (\texttt{indicateurs\_\allowbreak{}15min\_\allowbreak{}p5\_\allowbreak{}wmX}, \texttt{progression\_\allowbreak{}p5\_\allowbreak{}wmX}, etc.). Elles ne touchent pas au tableau de bord.
+
+\item[2.] Pour chaque essai, le \textbf{même rejeu} : la plage du 29 avril 2026 de 06:00 à 10:00 (heure de fin de course), soit 16 fenêtres de 15 minutes et \textbf{14 596 messages} publiés :
+
+\end{enumerate}
+
+\begin{Verbatim}[fontsize=\scriptsize,breaklines,breakanywhere,breaksymbolleft={}]
+   01_producteur.py --mode demo --du 2026-04-29T06:00 --au 2026-04-29T10:00 --acceleration 120 --retard-pct 20 --retard-max 30 --graine 6303
+\end{Verbatim}
+
+Avec la graine fixe, ce sont les mêmes courses qui sont retardées à chaque rejeu : 2 992 courses (20,5 \%), avec un retard d'au plus 30 minutes de temps d'événement. Ce sont les conditions de retard de l'essai de P3.\par
+
+\begin{enumerate}
+
+\item[3.] Après stabilisation, \texttt{06\_\allowbreak{}controle\_\allowbreak{}pipeline.py -\allowbreak{}-\allowbreak{}depuis 2026-\allowbreak{}04-\allowbreak{}29 -\allowbreak{}-\allowbreak{}nom p5\_\allowbreak{}wmX} produit \texttt{resultats/\allowbreak{}controle\_\allowbreak{}p5\_\allowbreak{}wmX.json}.
+
+\item[4.] \textbf{Référence.} On compare aux \textbf{14 556 courses distinctes} de la zone nettoyée de HDFS (40 de moins que les 14 596 publiées, écartées par le nettoyage). On n'utilise pas le champ \texttt{ecart} de 06 : la plage a été rejouée cinq fois, et la zone nettoyée en contient donc cinq copies à la fin (72 780 lignes). \textbf{Courses perdues = 14 556 \ensuremath{-} somme des \texttt{nb\_\allowbreak{}courses} de \texttt{indicateurs\_\allowbreak{}15min\_\allowbreak{}p5\_\allowbreak{}wmX}.}
+
+\item[5.] L'état et les rejets proviennent de l'index \texttt{progression\_\allowbreak{}p5\_\allowbreak{}wmX} (27 ou 28 micro-lots par requête, aucun lot manquant). La latence provient de l'index \texttt{latence\_\allowbreak{}p5\_\allowbreak{}wmX}, résumé par 06.
+
+\end{enumerate}
+
+\textbf{Résultats.}\par
+
+{
+\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.0581\linewidth}>{\raggedright\arraybackslash}p{0.0581\linewidth}>{\raggedright\arraybackslash}p{0.0671\linewidth}>{\raggedright\arraybackslash}p{0.0581\linewidth}>{\raggedright\arraybackslash}p{0.1484\linewidth}>{\raggedright\arraybackslash}p{0.0581\linewidth}>{\raggedright\arraybackslash}p{0.0656\linewidth}>{\raggedright\arraybackslash}p{0.1322\linewidth}>{\raggedright\arraybackslash}p{0.1473\linewidth}@{}}
+\toprule
+\textbf{Watermark} & \textbf{Comptées} & \textbf{\textbf{Perdues}} & \textbf{\% perdues} & \textbf{Rejets Spark (indicateurs / M6)} & \textbf{État max M6} & \textbf{État moyen M6} & \textbf{État max / moy. indicateurs} & \textbf{Latence médiane / p95 (ms)} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Watermark} & \textbf{Comptées} & \textbf{\textbf{Perdues}} & \textbf{\% perdues} & \textbf{Rejets Spark (indicateurs / M6)} & \textbf{État max M6} & \textbf{État moyen M6} & \textbf{État max / moy. indicateurs} & \textbf{Latence médiane / p95 (ms)} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+2 min & 13 810 & \textbf{746} & 5,13 \% & 28 / 147 & 20 & 14,9 & 2 / 1,5 & 3 150 / 5 377 \\
+5 min & 14 221 & \textbf{335} & 2,30 \% & 22 / 88 & 20 & 17,3 & 2 / 1,8 & 2 998 / 5 249 \\
+10 min & 14 419 & \textbf{137} & 0,94 \% & 14 / 50 & 30 & 20,1 & 3 / 2,1 & 2 966 / 5 200 \\
+20 min & 14 556 & \textbf{0} & 0,00 \% & 0 / 0 & 30 & 26,1 & 3 / 2,7 & 2 987 / 5 171 \\
+30 min & 14 556 & \textbf{0} & 0,00 \% & 0 / 0 & 40 & 32,1 & 4 / 3,3 & 3 157 / 5 407 \\
+\end{longtable}
+}
+
+\emph{Pour les 5 essais : 14 596 publiées, référence HDFS de 14 556 courses distinctes. La latence est la médiane, sur les micro-lots, des médianes et des 95es centiles par lot.}\par
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/watermark_P5.png}
+
+\par\smallskip\legende{Figure J.1 — Courses perdues (barres, axe gauche) et état maximal de la requête du mandat (courbe, axe droit) selon le watermark.}
+
+\end{minipage}\end{center}
+
+\textbf{Perte fenêtre par fenêtre.} On compare les \texttt{nb\_\allowbreak{}courses} de chaque fenêtre à ceux de l'essai de 30 minutes, qui n'a rien perdu. Ses valeurs sont identiques à celles de l'essai de 20 minutes sur les 16 fenêtres.\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1506\linewidth}>{\raggedright\arraybackslash}p{0.2312\linewidth}>{\raggedright\arraybackslash}p{0.1642\linewidth}>{\raggedright\arraybackslash}p{0.1642\linewidth}>{\raggedright\arraybackslash}p{0.1747\linewidth}@{}}
+\toprule
+\textbf{Fenêtre} & \textbf{Référence (30 min)} & \textbf{Perdues, 2 min} & \textbf{Perdues, 5 min} & \textbf{Perdues, 10 min} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Fenêtre} & \textbf{Référence (30 min)} & \textbf{Perdues, 2 min} & \textbf{Perdues, 5 min} & \textbf{Perdues, 10 min} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+06:00 & 419 & 42 & 20 & 12 \\
+06:15 & 654 & 18 & 6 & 3 \\
+06:30 & 758 & 43 & 24 & 12 \\
+06:45 & 789 & 27 & 9 & 1 \\
+07:00 & 795 & 65 & \textbf{37} & 15 \\
+07:15 & 894 & 36 & 10 & 0 \\
+07:30 & 1 067 & \textbf{85} & \textbf{37} & 15 \\
+07:45 & 1 003 & 47 & 18 & 1 \\
+08:00 & 1 179 & 69 & 30 & 15 \\
+08:15 & 1 070 & 31 & 8 & 3 \\
+08:30 & 1 031 & 69 & 35 & \textbf{21} \\
+08:45 & 1 081 & 42 & 15 & 2 \\
+09:00 & 1 073 & 68 & 34 & 17 \\
+09:15 & 1 017 & 41 & 19 & 5 \\
+09:30 & 909 & 63 & 33 & 15 \\
+09:45 & 817 & 0 & 0 & 0 \\
+\end{longtable}
+}
+
+Les fenêtres qui perdent le plus sont celles de 07:30 (85 courses à 2 minutes), 07:00, 08:00 et 08:30, à l'heure de pointe du matin. On observe deux régularités :\par
+
+\begin{itemize}
+
+\item \textbf{Les fenêtres qui commencent à l'heure pile ou à la demie (:00 et :30) perdent environ deux fois plus que celles de :15 et :45}, à tous les watermarks. Hypothèse non vérifiée : le watermark n'avance qu'une fois par micro-lot, soit environ 9 minutes de temps d'événement ici. Le moment où il dépasse la fin d'une fenêtre tombe donc plus ou moins tôt selon la fenêtre, et certaines fenêtres sont fermées plus vite que d'autres.
+
+\item \textbf{La dernière fenêtre (09:45) ne perd rien.} Après 10:00, aucune course plus récente n'arrive. Le watermark n'avance plus et cette fenêtre reste ouverte pour les retardataires. Ce n'est pas le cas en régime permanent.
+
+\end{itemize}
+
+\textbf{Interprétation.}\par
+
+\emph{Compromis entre précision et mémoire.} Passer de 2 à 20 minutes fait tomber la perte de 5,13 \% à 0. En contrepartie, l'état moyen de la requête du mandat passe de 14,9 à 26,1 lignes (+75 \%), et son maximum de 20 à 30 lignes. Au-delà de 20 minutes, il n'y a plus rien à gagner : l'essai de 30 minutes compte exactement les mêmes courses, mais garde en moyenne 32,1 lignes et jusqu'à 40. Le watermark de \textbf{20 minutes}, déjà retenu par défaut, est donc le plus petit des cinq essais qui ne perd aucune course dans ce rejeu. Les volumes d'état restent faibles en valeur absolue : une ligne par fenêtre ouverte et par secteur. Ils grandissent toutefois proportionnellement au nombre de fenêtres ouvertes, donc au watermark.\par
+
+\emph{Pourquoi 20 minutes suffisent alors que les retards vont jusqu'à 30 minutes.} Spark n'écarte pas une course parce qu'elle a plus de 20 minutes de retard. Il l'écarte seulement si la \textbf{fenêtre de 15 minutes à laquelle elle appartient est déjà fermée}, c'est-à-dire si la fin de cette fenêtre est antérieure au watermark (heure d'événement maximale vue \ensuremath{-} 20 min). Une course qui se termine au début de sa fenêtre bénéficie donc de presque 15 minutes de plus. La tolérance réelle se situe ainsi \textbf{entre 20 et 35 minutes} selon la position de la course dans sa fenêtre.\par
+
+Cette règle n'explique pas à elle seule les zéros observés. Une course terminée en fin de fenêtre avec 21 à 30 minutes de retard devrait encore être écartée. Un deuxième effet s'ajoute : \textbf{le watermark n'est recalculé qu'à la fin de chaque micro-lot} et ne s'applique qu'au lot suivant. Avec un déclencheur de 5 secondes et une accélération de 120, un micro-lot couvre environ 9 minutes de temps d'événement (240 minutes en 27 ou 28 lots). Le watermark « en vigueur » est donc en retard de plusieurs minutes, ce qui élargit encore la tolérance. C'est sans doute pour cette raison que 20 minutes suffisent ici. Avec un temps réel non accéléré, chaque lot ne couvrirait que 5 secondes d'événements. La tolérance effective se rapprocherait alors de la règle théorique, et quelques courses pourraient être perdues à 20 minutes. Cette conséquence n'a pas été mesurée.\par
+
+\emph{La latence ne dépend pas du watermark.} La latence médiane reste entre 2 966 et 3 157 ms, et le p95 entre 5 171 et 5 407 ms, sans tendance liée au watermark. C'est attendu : en mode de sortie \texttt{update}, Spark réécrit à chaque micro-lot les fenêtres modifiées, sans attendre qu'elles soient fermées. Le watermark décide seulement \textbf{quand une fenêtre est oubliée}, pas quand elle est publiée. En mode \texttt{append}, au contraire, une fenêtre ne serait publiée qu'à sa fermeture, et la latence augmenterait d'au moins la durée du watermark.\par
+
+\textbf{Limites.}\par
+
+\begin{itemize}
+
+\item \textbf{Un seul rejeu} de 4 heures à l'heure de pointe, avec un seul tirage de retards (graine 6303). Les écarts entre essais n'ont pas d'intervalle de confiance. Une autre plage, un autre taux de retard ou une autre accélération pourraient déplacer le seuil.
+
+\item \textbf{06 compte les doublons dans la cohérence.} Rejouer la même plage cinq fois rend son champ \texttt{ecart} faux à partir du deuxième essai (14 891, 29 249, 43 668, 58 224). Nous avons recalculé la perte à partir des courses distinctes. L'écart affiché par 06 ne doit pas être cité tel quel.
+
+\item \textbf{Les rejets de Spark sont approximatifs et sous-estiment la perte.} À 2 minutes, \texttt{numRowsDroppedByWatermark} indique 28 rejets pour la requête des indicateurs, alors que 746 courses manquent. Ce compteur porte probablement sur les lignes déjà pré-agrégées par partition, pas sur les courses. C'est d'ailleurs cohérent avec les rejets plus nombreux de la requête M6, qui groupe aussi par secteur. Il ne sert qu'à détecter des rejets, pas à les compter. Le suivi de \texttt{progression} est en outre échantillonné toutes les 30 secondes ; ici, aucun micro-lot ne manque.
+
+\item L'état est mesuré en \textbf{lignes}, pas en octets. Sur un flux plus large (49 zones au lieu de 10 secteurs, ou plusieurs jours), la différence de mémoire entre 20 et 30 minutes serait plus marquée.
+
+\item Le modèle (requête C) n'était pas activé dans ces essais : les index \texttt{erreur\_\allowbreak{}modele\_\allowbreak{}p5\_\allowbreak{}wmX} sont vides.
+
+\item \textbf{Deux incidents d'exécution, sans effet mesuré sur les résultats.} L'essai à 5 minutes a été arrêté quelques secondes après la fin du rejeu, puis relancé depuis son checkpoint pour traiter les derniers messages. Pour l'essai à 10 minutes, la commande a été lancée deux fois : la seconde instance s'est arrêtée dès le premier micro-lot sur une erreur de checkpoint partagé (\texttt{SparkConcurrentModificationException}), sans rien écrire, et la première a traité tout le rejeu. Dans les deux cas, les comptages sont cohérents avec les autres essais (28 micro-lots, sommes par fenêtre égales au total de 06). Leçon : vérifier avec \texttt{docker compose top spark} qu'aucune instance ne tourne avant chaque essai.
+
+\end{itemize}
+
+\textbf{Comparaison avec l'essai de P3.}\par
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.1547\linewidth}>{\raggedright\arraybackslash}p{0.4207\linewidth}>{\raggedright\arraybackslash}p{0.3557\linewidth}@{}}
+\toprule
+\textbf{} & \textbf{P3 (\texttt{essai\_\allowbreak{}wm5} / \texttt{essai\_\allowbreak{}wm20})} & \textbf{P5 (\texttt{p5\_\allowbreak{}wm5} / \texttt{p5\_\allowbreak{}wm20})} \\
+\midrule\endfirsthead
+\toprule
+\textbf{} & \textbf{P3 (\texttt{essai\_\allowbreak{}wm5} / \texttt{essai\_\allowbreak{}wm20})} & \textbf{P5 (\texttt{p5\_\allowbreak{}wm5} / \texttt{p5\_\allowbreak{}wm20})} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Rejeu & 2 000 messages, 1er avril depuis 00:00 (nuit, faible trafic) & 14 596 messages, 29 avril 06:00-10:00 (pointe) \\
+Conditions de retard & 20 \%, max 30 min, graine 6303, accélération 120 & identiques \\
+Rejets Spark, indicateurs & 5 / 0 & 22 / 0 \\
+Rejets Spark, M6 & 11 / 0 & 88 / 0 \\
+État max M6 & 24 / 33 & 20 / 30 \\
+Courses perdues & non mesuré & 335 / \textbf{0} \\
+\end{longtable}
+}
+
+Les deux essais vont dans le même sens : à 5 minutes, Spark écarte des courses ; à 20 minutes, il n'en écarte aucune, et l'état maximal M6 augmente d'environ 10 lignes. L'essai de P5 apporte trois éléments :\par
+
+\begin{itemize}
+
+\item trois valeurs intermédiaires, qui montrent que la perte décroît progressivement (5,13 \%, 2,30 \%, 0,94 \%) jusqu'à s'annuler entre 10 et 20 minutes ;
+
+\item la \textbf{mesure directe des courses perdues}, qui montre que les rejets de Spark les sous-estiment fortement (88 rejets M6 pour 335 courses perdues à 5 minutes) ;
+
+\item la confirmation sur un volume sept fois plus grand, aux heures de pointe, que le défaut de 20 minutes choisi par P3 est le plus petit watermark testé sans perte.
+
+\end{itemize}
+
+Les deux essais ne portent pas sur la même plage horaire. Leurs valeurs absolues ne sont donc pas directement comparables.\par
+
+\subsubsection*{J.7 Latence et débit}
+
+{
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.4459\linewidth}>{\raggedright\arraybackslash}p{0.2510\linewidth}>{\raggedright\arraybackslash}p{0.2341\linewidth}@{}}
+\toprule
+\textbf{Mesure} & \textbf{Valeur} & \textbf{Source} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Mesure} & \textbf{Valeur} & \textbf{Source} \\
+\midrule\endhead
+\bottomrule\endlastfoot
+Latence de bout en bout, médiane des médianes & \textbf{3,5 s} (3 506,5 ms) & \texttt{controle\_\allowbreak{}reprise\_\allowbreak{}P5.json}, 634 micro-lots \\
+Latence de bout en bout, médiane des 95e centiles & \textbf{5,7 s} (5 736 ms) & idem \\
+Débit de publication, chargement de l'historique & \textbf{15 185 messages/s} (1 570 915 messages en 103,5 s) & sortie de \texttt{pipeline.ps1 Charger} \\
+Débit du flux en mode démonstration & 50 messages/s (\texttt{-\allowbreak{}-\allowbreak{}acceleration 60}) & sortie du producteur \\
+\end{longtable}
+}
+
+La latence mesurée (heure d'écriture par Spark moins heure de publication par le producteur) répond à la question directrice : les indicateurs sont disponibles \textbf{en quelques secondes}. Elle est dominée par l'intervalle de déclenchement des micro-lots (5 s) : un message attend en moyenne la moitié de cet intervalle avant d'être traité.\par
+
+\textbf{Sensibilité à la charge de la machine.} Pendant un enregistrement d'écran lancé en parallèle, certains micro-lots ont pris de 35 à 58 s au lieu de 5 s (messages \texttt{Current batch is falling behind} de Spark). Sur un seul PC, Kafka, HDFS, Elasticsearch, Kibana et deux programmes Spark se partagent le processeur : la latence dépend directement de la charge. Sur une vraie grappe, chaque service aurait ses propres ressources.\par
+
+\subsubsection*{J.8 Limites et leçons apprises}
+
+\begin{itemize}
+
+\item \textbf{Un seul essai de panne, de type « arrêt propre »} (Ctrl+C). Un arrêt brutal du conteneur Spark n'a pas été mesuré.
+
+\item \textbf{La première tentative (25 avril) n'a pas été retenue.} Interrompre le producteur par Ctrl+C dans PowerShell ne l'arrête pas dans le conteneur Docker : il a continué de publier, et la journée s'est retrouvée publiée \textbf{deux fois} (73 257 messages en trop dans Kafka). Les copies arrivant derrière le watermark expliquent les \textbf{événements rejetés} comptés par \texttt{06} (de 200 à 1 302 selon la requête, valeurs approximatives tirées des relevés de progression toutes les 30 s). C'est une illustration concrète du rôle du watermark, mais aussi une limite de l'idempotence : la zone brute conserve les doublons, que seules les analyses en lots éliminent (\texttt{dropDuplicates}).
+
+\item \textbf{Le débit de traitement de Spark} (lignes par seconde) n'est enregistré que dans l'index \texttt{progression} (\texttt{lignes\_\allowbreak{}par\_\allowbreak{}seconde}). Il n'a pas été agrégé ici.
+
+\end{itemize}
+
+\subsection*{K. Captures complémentaires de Kibana}
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/captures_kibana/05_kibana_tb1_v4_heatmap_vitesse_secteur_heure.png}
+
+\par\smallskip\legende{Figure 9.2 — Vitesse moyenne par secteur et par heure le 24 avril. Les teintes rouges montrent les créneaux à faible vitesse.}
+
+\end{minipage}\end{center}
+
+\begin{center}\begin{minipage}{\linewidth}\centering
+
+\includegraphics[width=\linewidth,height=.30\textheight,keepaspectratio]{captures/captures_kibana/06_kibana_tb1_v5_fiabilite_modele_flux.png}
+
+\par\smallskip\legende{Figure 9.3 — Taux réel et prédit de courses lentes et exactitude en continu. L’exactitude baisse aux heures de pointe.}
+
+\end{minipage}\end{center}
+
+\end{document}
